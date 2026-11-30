@@ -1,6 +1,10 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 type BuatPermintaanBerbagiRequest struct {
 	NamaPenggunaPemilik string   `json:"nama_pengguna_pemilik" binding:"required"`
@@ -45,9 +49,16 @@ type PermintaanBerbagiResponse struct {
 }
 
 type BerbagiChunkResponse struct {
-	BerkasID    string `json:"berkas_id"`
-	Index       int    `json:"index"`
-	TipeMIME    string `json:"tipe_mime"`
-	UkuranByte  int    `json:"ukuran_byte"`
-	IsiBase64   string `json:"isi_base64"`
+	BerkasID   string `json:"berkas_id"`
+	Index      int    `json:"index"`
+	TipeMIME   string `json:"tipe_mime"`
+	UkuranByte int    `json:"ukuran_byte"`
+	IsiBase64  string `json:"isi_base64"`
+}
+
+type UserBerbagiListResponse struct {
+	ID            uuid.UUID `json:"id"`
+	NamaPengguna  string    `json:"nama_pengguna"`
+	NoPendaftaran string    `json:"no_pendaftaran"`
+	StatusBerbagi *string   `json:"status_berbagi"`
 }

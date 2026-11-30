@@ -249,3 +249,26 @@ func (h *BerbagiController) LihatChunk(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, resp)
 }
+
+func (h *BerbagiController) GetAllUsersWithStatusBerbagi(c *gin.Context) {
+	requesterID, ok := userIDDariContext(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"message": "Unauthorized",
+		})
+		return
+	}
+
+	users, err := h.svc.GetAllUsersWithStatusBerbagi(requesterID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"message": "Failed to retrieve users",
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Users retrieved successfully",
+		"data":    users,
+	})
+}

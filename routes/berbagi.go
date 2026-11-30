@@ -22,4 +22,5 @@ func RegisterBerbagiRoutes(r *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/:id/biodata/:tab", berbagiHandler.LihatBiodata)
 	g.GET("/:id/berkas/:berkasID", berbagiHandler.LihatBerkas)
 	g.GET("/:id/berkas/:berkasID/chunk/:index", berbagiHandler.LihatChunk)
+	g.GET("/users", berbagiHandler.GetAllUsersWithStatusBerbagi)
 }

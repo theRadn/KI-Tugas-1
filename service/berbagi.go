@@ -50,6 +50,7 @@ type BerbagiService interface {
 	LihatBiodata(ctx context.Context, pemintaID, id uuid.UUID, tab string) (any, error)
 	LihatBerkas(ctx context.Context, pemintaID, id, berkasID uuid.UUID) (dto.UnduhBerkasResponse, error)
 	LihatChunk(ctx context.Context, pemintaID, id, berkasID uuid.UUID, index int) (dto.BerbagiChunkResponse, error)
+	GetAllUsersWithStatusBerbagi(userID uuid.UUID) ([]dto.UserBerbagiListResponse, error)
 }
 
 type berbagiService struct {
@@ -772,18 +773,18 @@ func (s *berbagiService) LihatBiodata(
 	switch tab {
 	case "data-diri":
 		return map[string]any{
-			"no_pendaftaran": b.NoPendaftaran,
-			"nama_ijazah":    b.NamaIjazah,
-			"nama_ktm":       b.NamaKTM,
-			"program_studi":  b.ProgramStudi,
-			"jenis_kelamin":  b.JenisKelamin,
-			"agama":          b.Agama,
-			"tanggal_lahir":  b.TanggalLahir,
-			"email":          b.Email,
-			"no_hp":          b.NoHP,
-			"alamat_ktp":     b.AlamatKTP,
+			"no_pendaftaran":  b.NoPendaftaran,
+			"nama_ijazah":     b.NamaIjazah,
+			"nama_ktm":        b.NamaKTM,
+			"program_studi":   b.ProgramStudi,
+			"jenis_kelamin":   b.JenisKelamin,
+			"agama":           b.Agama,
+			"tanggal_lahir":   b.TanggalLahir,
+			"email":           b.Email,
+			"no_hp":           b.NoHP,
+			"alamat_ktp":      b.AlamatKTP,
 			"alamat_domisili": b.AlamatDomisili,
-			"diubah_pada":    b.DiubahPada,
+			"diubah_pada":     b.DiubahPada,
 		}, nil
 	case "pendidikan":
 		return b.Pendidikan, nil
@@ -1014,4 +1015,10 @@ func (s *berbagiService) LihatChunk(
 		UkuranByte: len(plaintext),
 		IsiBase64:  base64.StdEncoding.EncodeToString(plaintext),
 	}, nil
+}
+
+func (s *berbagiService) GetAllUsersWithStatusBerbagi(
+	requesterID uuid.UUID,
+) ([]dto.UserBerbagiListResponse, error) {
+	return s.repo.GetAllUsersWithStatusBerbagi(requesterID)
 }

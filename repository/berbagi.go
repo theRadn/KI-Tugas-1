@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/theRadn/KI-Tugas-1/dto"
 	"github.com/theRadn/KI-Tugas-1/entity"
 	"gorm.io/gorm"
 )
@@ -107,6 +108,35 @@ func (r *BerbagiRepository) ByUsername(ctx context.Context, nama string) (*entit
 		return nil, err
 	}
 	return &u, nil
+}
+
+func (r *BerbagiRepository) GetAllUsersWithStatusBerbagi(
+	requesterID uuid.UUID,
+) ([]dto.UserBerbagiListResponse, error) {
+	var users []dto.UserBerbagiListResponse
+
+	err := r.db.Table("users").
+		Select(`
+			users.id,
+			users.nama_pengguna,
+			biodata.no_pendaftaran,
+			(
+				SELECT pb.status
+				FROM permintaan_berbagi pb
+				WHERE pb.peminta_id = ?
+				AND pb.pemilik_id = users.id
+				ORDER BY pb.dibuat_pada DESC
+				LIMIT 1
+			) AS status_berbagi
+		`, requesterID).
+		Joins("INNER JOIN biodata ON biodata.user_id = users.id").
+		Where("users.id != ?", requesterID).
+		Find(&users).Error
+	if err != nil {
+		return nil, err
+	}
+
+	return users, nil
 }
 
 // DB mengembalikan handle agar service bisa menjalankan query tambahan
