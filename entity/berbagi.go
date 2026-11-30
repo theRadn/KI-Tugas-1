@@ -12,6 +12,7 @@ const (
 	StatusBerbagiDitolak     = "ditolak"
 	StatusBerbagiDicabut     = "dicabut"
 	StatusBerbagiKedaluwarsa = "kedaluwarsa"
+	StatusBerbagiDibatalkan  = "dibatalkan"
 )
 
 // PermintaanBerbagi merekam satu permintaan akses data lintas pengguna.
@@ -31,8 +32,8 @@ type PermintaanBerbagi struct {
 	BerkasDiminta   string `gorm:"type:text" json:"berkas_diminta"`
 	BerkasDisetujui string `gorm:"type:text" json:"berkas_disetujui"`
 
-	PesanPeminta  string `gorm:"type:text" json:"pesan_peminta"`
-	PesanPemilik  string `gorm:"type:text" json:"pesan_pemilik"`
+	PesanPeminta  string     `gorm:"type:text" json:"pesan_peminta"`
+	PesanPemilik  string     `gorm:"type:text" json:"pesan_pemilik"`
 	BerlakuSampai *time.Time `gorm:"type:timestamp" json:"berlaku_sampai"`
 
 	DibuatPada time.Time `gorm:"autoCreateTime" json:"dibuat_pada"`

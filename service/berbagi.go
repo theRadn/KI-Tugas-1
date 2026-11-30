@@ -51,6 +51,7 @@ type BerbagiService interface {
 	LihatBerkas(ctx context.Context, pemintaID, id, berkasID uuid.UUID) (dto.UnduhBerkasResponse, error)
 	LihatChunk(ctx context.Context, pemintaID, id, berkasID uuid.UUID, index int) (dto.BerbagiChunkResponse, error)
 	GetAllUsersWithStatusBerbagi(userID uuid.UUID) ([]dto.UserBerbagiListResponse, error)
+	Batalkan(ctx context.Context, pemintaID, id uuid.UUID) error
 }
 
 type berbagiService struct {
@@ -1021,4 +1022,46 @@ func (s *berbagiService) GetAllUsersWithStatusBerbagi(
 	requesterID uuid.UUID,
 ) ([]dto.UserBerbagiListResponse, error) {
 	return s.repo.GetAllUsersWithStatusBerbagi(requesterID)
+}
+
+func (s *berbagiService) Batalkan(
+	ctx context.Context,
+	pemintaID, id uuid.UUID,
+) error {
+	perm, err := s.repo.Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrBerbagiTidakDitemukan
+		}
+		return err
+	}
+
+	// Hanya pengguna yang mengajukan permintaan yang boleh membatalkan.
+	if perm.PemintaID != pemintaID {
+		return ErrBerbagiTidakDiizinkan
+	}
+
+	// Hanya permintaan yang masih menunggu yang dapat dibatalkan.
+	if perm.Status != entity.StatusBerbagiMenunggu {
+		return ErrBerbagiTidakAktif
+	}
+
+	rows, err := s.repo.UpdateStatus(
+		ctx,
+		id,
+		entity.StatusBerbagiMenunggu,
+		map[string]any{
+			"status": entity.StatusBerbagiDibatalkan,
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	// Mencegah pembatalan jika status berubah di antara proses baca dan update.
+	if rows == 0 {
+		return ErrBerbagiTidakAktif
+	}
+
+	return nil
 }

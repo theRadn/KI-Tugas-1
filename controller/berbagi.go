@@ -272,3 +272,28 @@ func (h *BerbagiController) GetAllUsersWithStatusBerbagi(c *gin.Context) {
 		"data":    users,
 	})
 }
+
+// DELETE /api/berbagi/:id
+func (h *BerbagiController) Batalkan(c *gin.Context) {
+	pemintaID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"message": "ID permintaan tidak valid",
+		})
+		return
+	}
+
+	if err := h.svc.Batalkan(c.Request.Context(), pemintaID, id); err != nil {
+		mapBerbagiError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Permintaan berhasil dibatalkan",
+	})
+}
