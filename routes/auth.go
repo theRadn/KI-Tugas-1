@@ -1,4 +1,3 @@
-
 package routes
 
 import (
@@ -30,5 +29,6 @@ func RegisterAuthRoutes(
 		auth.POST("/lupa_katasandi", authController.LupaKataSandi)
 		auth.PUT("/ganti-katasandi", middleware.AuthMiddleware(), authController.GantiKataSandi)
 		auth.POST("/refresh", refreshLimiter.Middleware(), authController.Refresh)
+		auth.GET("/me", middleware.AuthMiddleware(), authController.Me)
 	}
 }

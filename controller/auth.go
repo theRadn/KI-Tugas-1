@@ -219,3 +219,18 @@ func (c *AuthController) Refresh(ctx *gin.Context) {
 		"message": "Token berhasil diperbarui",
 	})
 }
+
+func (c *AuthController) Me(ctx *gin.Context) {
+	userID, exists := ctx.Get("userID")
+	if !exists {
+		ctx.JSON(http.StatusUnauthorized, gin.H{"error": "Sesi login tidak valid"})
+		return
+	}
+
+	userRole, _ := ctx.Get("userRole")
+
+	ctx.JSON(http.StatusOK, gin.H{
+		"user_id": userID,
+		"role":    userRole,
+	})
+}
