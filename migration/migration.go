@@ -3,7 +3,10 @@ package migration
 import (
 	"log"
 
+	"github.com/google/uuid"
 	"github.com/theRadn/KI-Tugas-1/entity"
+	"github.com/theRadn/KI-Tugas-1/utils"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -79,4 +82,85 @@ func ResetDatabase(db *gorm.DB) {
 	}
 
 	log.Println("Database reset successfully completed!")
+}
+
+func SeedUsers(db *gorm.DB) {
+	log.Println("Seeding users started...")
+
+	masterKEK, err := utils.MasterKEK()
+	if err != nil {
+		log.Fatalf("Failed to load MasterKEK: %v", err)
+	}
+
+	adminRole := entity.RoleAdmin
+	password := "testtest"
+
+	seedAccounts := []struct {
+		NamaPengguna string
+		Email        string
+		KataSandi    string
+		Role         *entity.UserRole
+	}{
+		{
+			NamaPengguna: "admin",
+			Email:        "admin@example.com",
+			KataSandi:    password,
+			Role:         &adminRole,
+		},
+	}
+
+	for _, acc := range seedAccounts {
+		var existing entity.User
+		err := db.Where("nama_pengguna = ?", acc.NamaPengguna).First(&existing).Error
+		if err == nil {
+			continue // Skip if user already exists
+		}
+		if err != gorm.ErrRecordNotFound {
+			log.Fatalf("Failed to query user %s: %v", acc.NamaPengguna, err)
+		}
+
+		hash, err := bcrypt.GenerateFromPassword([]byte(acc.KataSandi), bcrypt.DefaultCost)
+		if err != nil {
+			log.Fatalf("Failed to hash password for %s: %v", acc.NamaPengguna, err)
+		}
+
+		id, err := uuid.NewV7()
+		if err != nil {
+			log.Fatalf("Failed to generate UUID for %s: %v", acc.NamaPengguna, err)
+		}
+
+		userKEK, err := utils.GenerateKey(32)
+		if err != nil {
+			log.Fatalf("Failed to generate userKEK for %s: %v", acc.NamaPengguna, err)
+		}
+
+		wrapped, err := utils.WrapKey(
+			masterKEK,
+			userKEK,
+			[]byte("user:"+id.String()+":kek"),
+		)
+		if err != nil {
+			log.Fatalf("Failed to wrap key for %s: %v", acc.NamaPengguna, err)
+		}
+
+		wrappedBytes, err := utils.MarshalWrappedKey(wrapped)
+		if err != nil {
+			log.Fatalf("Failed to marshal wrapped key for %s: %v", acc.NamaPengguna, err)
+		}
+
+		user := entity.User{
+			BaseModel:     entity.BaseModel{ID: id},
+			NamaPengguna:  acc.NamaPengguna,
+			Email:         acc.Email,
+			KataSandiHash: string(hash),
+			Role:          acc.Role,
+			KEKWrapped:    wrappedBytes,
+		}
+
+		if err := db.Create(&user).Error; err != nil {
+			log.Fatalf("Failed to create user %s: %v", acc.NamaPengguna, err)
+		}
+	}
+
+	log.Println("Seeding users successfully completed!")
 }

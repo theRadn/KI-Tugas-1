@@ -25,6 +25,7 @@ func main() {
 
 	migrateFlag := flag.Bool("migrate", false, "Run database migrations")
 	resetFlag := flag.Bool("reset", false, "Reset the database")
+	seedFlag := flag.Bool("seed", false, "Seed the database with initial data")
 	flag.Parse()
 	hasTaskRun := false
 
@@ -38,6 +39,11 @@ func main() {
 
 	if *migrateFlag {
 		runMigrations(db)
+		hasTaskRun = true
+	}
+
+	if *seedFlag {
+		runSeeder(db)
 		hasTaskRun = true
 	}
 
@@ -158,4 +164,8 @@ func runMigrations(db *gorm.DB) {
 
 func runReset(db *gorm.DB) {
 	migration.ResetDatabase(db)
+}
+
+func runSeeder(db *gorm.DB) {
+	migration.SeedUsers(db)
 }
