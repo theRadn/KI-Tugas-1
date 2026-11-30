@@ -63,5 +63,6 @@ func SetupRoutes(router *gin.Engine, db *gorm.DB, sessionManager *middleware.Ses
 		documents.PUT("/:id/chunks/:index", potongan, documentController.PutChunk)
 		documents.GET("/:id/chunks/:index", potongan, documentController.GetChunk)
 		documents.GET("/:id/chunks/:index/ciphertext", potongan, documentController.GetCiphertext)
+		documents.GET("/:id/verify", documentController.Verify)
 	}
 }

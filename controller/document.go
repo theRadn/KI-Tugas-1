@@ -1,10 +1,14 @@
 package controller
 
 import (
+	"context"
 	"errors"
+	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -14,13 +18,15 @@ import (
 type DocumentController struct {
 	service *service.DocumentService
 	berkas  *service.BerkasService
+	ttd     *service.SignatureService
 }
 
 func NewDocumentController(
 	documentService *service.DocumentService,
 	berkasService *service.BerkasService,
+	signatureService *service.SignatureService,
 ) *DocumentController {
-	return &DocumentController{service: documentService, berkas: berkasService}
+	return &DocumentController{service: documentService, berkas: berkasService, ttd: signatureService}
 }
 
 func (d *DocumentController) Start(c *gin.Context) {
@@ -114,14 +120,82 @@ func (d *DocumentController) PutChunk(c *gin.Context) {
 		return
 	}
 
+	ditandatangani := false
 	if lengkap, err := d.service.Lengkap(userID, documentID); err == nil && lengkap {
+		ditandatangani, err = d.tandatanganiPdf(c.Request.Context(), userID, documentID)
+		if err != nil {
+			documentError(c, err)
+			return
+		}
 		if err := d.berkas.TandaiDokumenTerunggah(c.Request.Context(), userID, documentID); err != nil {
 			documentError(c, err)
 			return
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{"index": index})
+	c.JSON(http.StatusOK, gin.H{"index": index, "ditandatangani": ditandatangani})
+}
+
+func (d *DocumentController) tandatanganiPdf(ctx context.Context, userID, documentID uuid.UUID) (bool, error) {
+	nama, _, err := d.service.Info(userID, documentID)
+	if err != nil {
+		return false, err
+	}
+	if !strings.EqualFold(filepath.Ext(nama), ".pdf") {
+		return false, nil
+	}
+
+	pdf, err := d.service.BacaUtuh(userID, documentID)
+	if err != nil {
+		return false, err
+	}
+	ditandatangani, err := d.ttd.TandatanganiPdf(ctx, userID, pdf)
+	if err != nil {
+		log.Printf("dokumen %s tidak ditandatangani: %v", documentID, err)
+		return false, nil
+	}
+	if err := d.service.Ganti(userID, documentID, ditandatangani); err != nil {
+		return false, err
+	}
+	if err := d.berkas.UbahUkuranDokumen(ctx, userID, documentID, int64(len(ditandatangani))); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// Verify memeriksa tanda tangan digital pada dokumen PDF milik pengguna.
+func (d *DocumentController) Verify(c *gin.Context) {
+	userID, ok := videoUserID(c)
+	if !ok {
+		return
+	}
+	documentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "document_id tidak valid"})
+		return
+	}
+
+	nama, _, err := d.service.Info(userID, documentID)
+	if err != nil {
+		documentError(c, err)
+		return
+	}
+	if !strings.EqualFold(filepath.Ext(nama), ".pdf") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "hanya PDF yang punya tanda tangan"})
+		return
+	}
+
+	pdf, err := d.service.BacaUtuh(userID, documentID)
+	if err != nil {
+		documentError(c, err)
+		return
+	}
+	hasil, err := d.ttd.VerifikasiPdf(c.Request.Context(), userID, pdf)
+	if err != nil {
+		documentError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, hasil)
 }
 
 func (d *DocumentController) GetChunk(c *gin.Context) {

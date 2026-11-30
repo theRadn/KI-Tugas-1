@@ -296,6 +296,66 @@ func (s *DocumentService) CiphertextChunk(userID, documentID uuid.UUID, index in
 	return ciphertext, manifest.ChunkCount, err
 }
 
+// setelah ttd, pdf diverifikasi
+func (s *DocumentService) BacaUtuh(userID, documentID uuid.UUID) ([]byte, error) {
+	manifest, err := s.manifest(userID, documentID)
+	if err != nil {
+		return nil, err
+	}
+	data := make([]byte, 0, manifest.SizeBytes)
+	for i := 0; i < manifest.ChunkCount; i++ {
+		chunk, _, err := s.GetChunk(userID, documentID, i, "AES")
+		if err != nil {
+			return nil, err
+		}
+		data = append(data, chunk...)
+	}
+	return data, nil
+}
+
+// timpa isi dokumen, dipakai setelah PDF dittd karena size nya nambah.
+// Manifest ditulis dulu supaya PutChunk memakai ukuran baru.
+func (s *DocumentService) Ganti(userID, documentID uuid.UUID, data []byte) error {
+	lama, err := s.manifest(userID, documentID)
+	if err != nil {
+		return err
+	}
+	if len(data) < 1 || int64(len(data)) > maxDocumentBytes {
+		return ErrInvalidDocument
+	}
+
+	manifest := documentManifest{
+		Filename:    lama.Filename,
+		ContentType: lama.ContentType,
+		ChunkCount:  (len(data) + MaxDocumentChunkBytes - 1) / MaxDocumentChunkBytes,
+		SizeBytes:   int64(len(data)),
+	}
+	plainManifest, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	encryptedManifest, err := s.packVideoData(plainManifest, userID, documentID, "document-manifest")
+	if err != nil {
+		return err
+	}
+	dir := s.documentDir(userID, documentID)
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), encryptedManifest, 0o600); err != nil {
+		return err
+	}
+
+	for i := 0; i < manifest.ChunkCount; i++ {
+		akhir := min((i+1)*MaxDocumentChunkBytes, len(data))
+		if err := s.PutChunk(userID, documentID, i, data[i*MaxDocumentChunkBytes:akhir]); err != nil {
+			return err
+		}
+	}
+
+	for i := manifest.ChunkCount; i < lama.ChunkCount; i++ {
+		_ = os.Remove(s.chunkPath(userID, documentID, i))
+	}
+	return nil
+}
+
 // Lengkap bernilai true bila semua potongan sudah tersimpan.
 func (s *DocumentService) Lengkap(userID, documentID uuid.UUID) (bool, error) {
 	manifest, err := s.manifest(userID, documentID)

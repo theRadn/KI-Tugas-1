@@ -58,7 +58,11 @@ func main() {
 		service.NewBerkasService(db),
 	)
 	documentService := service.NewDocumentService("storage/documents", db)
-	documentController := controller.NewDocumentController(documentService, service.NewBerkasService(db))
+	documentController := controller.NewDocumentController(
+		documentService,
+		service.NewBerkasService(db),
+		service.NewSignatureService(db),
+	)
 
 	globalLimiter, err := middleware.NewIPRateLimiter(
 		100, 100, time.Minute,

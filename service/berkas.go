@@ -481,6 +481,15 @@ func (s *BerkasService) TandaiDokumenTerunggah(ctx context.Context, userID, doku
 	return s.tandaiTerunggah(ctx, userID, dokumenID, KodeDokumen)
 }
 
+// tanda tangan menambah isi berkas jadi docs nya nambah size dikit
+func (s *BerkasService) UbahUkuranDokumen(ctx context.Context, userID, dokumenID uuid.UUID, ukuran int64) error {
+	if _, err := s.berkasDenganKode(ctx, userID, dokumenID, KodeDokumen); err != nil {
+		return err
+	}
+	return s.db.WithContext(ctx).Model(&entity.Berkas{}).Where("id = ?", dokumenID).
+		Update("ukuran_byte", ukuran).Error
+}
+
 func (s *BerkasService) tandaiTerunggah(ctx context.Context, userID, id uuid.UUID, kode string) error {
 	if _, err := s.berkasDenganKode(ctx, userID, id, kode); err != nil {
 		return err
