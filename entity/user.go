@@ -1,12 +1,20 @@
 package entity
 
+type UserRole string
+
+const (
+	RoleAdmin     UserRole = "admin"
+	RoleMahasiswa UserRole = "mahasiswa"
+)
+
 type User struct {
 	BaseModel
 
-	NamaPengguna  string `gorm:"type:varchar(100);not null;uniqueIndex" json:"nama_pengguna"`
-	Email         string `gorm:"type:varchar(255);not null;index" json:"email"`
-	KataSandiHash string `gorm:"type:text;not null" json:"-"`
-	KEKWrapped    []byte `json:"-" gorm:"type:blob;not null"`
+	NamaPengguna  string    `gorm:"type:varchar(100);not null;uniqueIndex" json:"nama_pengguna"`
+	Email         string    `gorm:"type:varchar(255);not null;index" json:"email"`
+	KataSandiHash string    `gorm:"type:text;not null" json:"-"`
+	Role          *UserRole `gorm:"type:varchar(20);default:null" json:"role,omitempty"`
+	KEKWrapped    []byte    `json:"-" gorm:"type:blob;not null"`
 
 	// SignCert: sertifikat X.509 (DER) dgn public key
 	// SignPrivateWrapped: kunci privat RSA yang dibungkus KEK user.
