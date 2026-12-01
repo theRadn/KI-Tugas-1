@@ -94,6 +94,47 @@ func verifikasiTerhadap(pdf, certDiharapkan []byte) HasilVerifikasi {
 	return hasil
 }
 
+// ErrPdfTerlaluBesar: unggahan verifikasi dibatasi amplop enkripsi 1 MiB.
+var ErrPdfTerlaluBesar = errors.New("PDF terlalu besar untuk diverifikasi lewat unggahan (maks 700 KB)")
+
+const maksPdfVerifikasi = 700 * 1024
+
+// VerifikasiUnggahan memeriksa PDF dari luar aplikasi (misalnya diterima
+// lewat WhatsApp). Penanda tangan dikenali dari sertifikat yang TERDAFTAR di
+// SIPMABA, bukan dari nama di sertifikat, karena siapa pun bisa membuat
+// sertifikat self-signed dengan nama orang lain.
+func (s *SignatureService) VerifikasiUnggahan(ctx context.Context, pdf []byte) (HasilVerifikasi, error) {
+	if len(pdf) > maksPdfVerifikasi {
+		return HasilVerifikasi{}, ErrPdfTerlaluBesar
+	}
+	cms, hash, utuh, err := utils.BacaTandaTangan(pdf)
+	if err != nil {
+		return HasilVerifikasi{Pesan: err.Error()}, nil
+	}
+	cert, err := utils.PeriksaCMS(cms, hash)
+	if err != nil {
+		return HasilVerifikasi{Utuh: utuh, Pesan: err.Error()}, nil
+	}
+
+	var pemilik entity.User
+	err = s.db.WithContext(ctx).Where("sign_cert = ?", cert.Raw).First(&pemilik).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return HasilVerifikasi{
+			Utuh:            utuh,
+			PenandaTangan:   cert.Subject.CommonName,
+			SidikSertifikat: sidikSertifikat(cert.Raw),
+			Pesan:           "sertifikat penanda tangan tidak terdaftar di SIPMABA",
+		}, nil
+	}
+	if err != nil {
+		return HasilVerifikasi{}, err
+	}
+
+	hasil := verifikasiTerhadap(pdf, pemilik.SignCert)
+	hasil.PenandaTangan = pemilik.NamaPengguna
+	return hasil, nil
+}
+
 // sidikSertifikat: SHA-256 sertifikat DER, ditulis per 2 byte "AB12 CD34 ...".
 func sidikSertifikat(der []byte) string {
 	h := sha256.Sum256(der)
