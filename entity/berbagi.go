@@ -41,6 +41,8 @@ type PermintaanBerbagi struct {
 	DiubahPada time.Time `gorm:"autoUpdateTime" json:"diubah_pada"`
 
 	ModeAktivasi       string     `gorm:"type:varchar(20);not null;default:automatic" json:"mode_aktivasi"`
+	// KodeAktivasiHash: SHA-256 kunci bersama mode manual. Kunci bersamanya
+	// tidak disimpan; dihapus setelah peminta mengaktifkan berbagi.
 	KodeAktivasiHash   string     `gorm:"type:varchar(64)" json:"-"`
 	KodeAktivasiSampai *time.Time `gorm:"type:timestamp" json:"-"`
 
@@ -50,7 +52,8 @@ type PermintaanBerbagi struct {
 func (PermintaanBerbagi) TableName() string { return "permintaan_berbagi" }
 
 // KunciBerbagi menyimpan kunci DEK milik pemilik yang sudah dibungkus ulang
-// memakai KEK peminta. Plaintext kunci tidak pernah ditulis ke DB.
+// memakai KEK peminta, atau kunci bersama pemilik selama mode manual belum
+// diaktifkan. Plaintext kunci tidak pernah ditulis ke DB.
 //
 // Jenis:
 //   - "scope"  : RefID = nama scope EncryptionKeySet (biodata, pendidikan, dst)

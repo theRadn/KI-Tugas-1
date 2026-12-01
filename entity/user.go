@@ -20,6 +20,10 @@ type User struct {
 	// SignPrivateWrapped: kunci privat RSA yang dibungkus KEK user.
 	SignCert           []byte `json:"-" gorm:"type:blob"`
 	SignPrivateWrapped []byte `json:"-" gorm:"type:blob"`
+
+	// KunciPublikBerbagi: kunci publik RSA-OAEP (SPKI DER) untuk menerima
+	// paket kunci berbagi. Kunci privatnya hanya ada di peramban pengguna.
+	KunciPublikBerbagi []byte `json:"-" gorm:"type:blob"`
 }
 
 func (User) TableName() string {

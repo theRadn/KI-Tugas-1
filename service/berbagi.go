@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -32,7 +31,10 @@ var (
 	ErrBerbagiDurasiSalah       = errors.New("durasi harus antara 1 dan 30 hari")
 	ErrBerbagiBerkasSalah       = errors.New("berkas tidak termasuk dalam berbagi")
 	ErrBerbagiKodeAktivasiSalah = errors.New("kode aktivasi tidak valid")
+	ErrKunciBersamaTidakValid   = errors.New("kunci bersama harus 32 byte dalam base64url")
 )
+
+const panjangKunciBersama = 32
 
 // tab yang boleh diminta, dipetakan ke scope enkripsi internal.
 var tabKeScope = map[string][]string{
@@ -49,7 +51,7 @@ type BerbagiService interface {
 	DaftarMasuk(ctx context.Context, pemilikID uuid.UUID) ([]dto.PermintaanBerbagiResponse, error)
 	DaftarKeluar(ctx context.Context, pemintaID uuid.UUID) ([]dto.PermintaanBerbagiResponse, error)
 	Detail(ctx context.Context, userID, id uuid.UUID) (dto.PermintaanBerbagiResponse, error)
-	Jawab(ctx context.Context, pemilikID, id uuid.UUID, req dto.JawabPermintaanBerbagiRequest) (string, error)
+	Jawab(ctx context.Context, pemilikID, id uuid.UUID, req dto.JawabPermintaanBerbagiRequest) error
 	Aktifkan(ctx context.Context, pemintaID, id uuid.UUID, kode string) error
 	Cabut(ctx context.Context, pemilikID, id uuid.UUID) error
 	KirimKunci(ctx context.Context, pengirimID uuid.UUID, req dto.KirimKunciRequest) error
@@ -59,6 +61,9 @@ type BerbagiService interface {
 	GetAllUsersWithStatusBerbagi(userID uuid.UUID) ([]dto.UserBerbagiListResponse, error)
 	Batalkan(ctx context.Context, pemintaID, id uuid.UUID) error
 	InfoBerkas(ctx context.Context, pemintaID, id, berkasID uuid.UUID) (dto.BerbagiBerkasInfoResponse, error)
+	SimpanKunciPublik(ctx context.Context, userID uuid.UUID, req dto.SimpanKunciPublikRequest) (dto.KunciPublikResponse, error)
+	KunciPublikSaya(ctx context.Context, userID uuid.UUID) (dto.KunciPublikResponse, error)
+	KunciPublikPeminta(ctx context.Context, pemilikID, id uuid.UUID) (dto.KunciPublikResponse, error)
 }
 
 type berbagiService struct {
@@ -167,21 +172,21 @@ func (s *berbagiService) Jawab(
 	ctx context.Context,
 	pemilikID, id uuid.UUID,
 	req dto.JawabPermintaanBerbagiRequest,
-) (string, error) {
+) error {
 	perm, err := s.repo.Get(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", ErrBerbagiTidakDitemukan
+			return ErrBerbagiTidakDitemukan
 		}
-		return "", err
+		return err
 	}
 
 	if perm.PemilikID != pemilikID {
-		return "", ErrBerbagiTidakDiizinkan
+		return ErrBerbagiTidakDiizinkan
 	}
 
 	if perm.Status != entity.StatusBerbagiMenunggu {
-		return "", ErrBerbagiTidakAktif
+		return ErrBerbagiTidakAktif
 	}
 
 	if !req.Setuju {
@@ -194,11 +199,11 @@ func (s *berbagiService) Jawab(
 				"pesan_pemilik": req.Pesan,
 			},
 		)
-		return "", err
+		return err
 	}
 
 	if req.DurasiHari < 1 || req.DurasiHari > 30 {
-		return "", ErrBerbagiDurasiSalah
+		return ErrBerbagiDurasiSalah
 	}
 
 	mode := req.Mode
@@ -207,7 +212,7 @@ func (s *berbagiService) Jawab(
 	}
 
 	if mode != "automatic" && mode != "manual" {
-		return "", errors.New("mode aktivasi tidak valid")
+		return errors.New("mode aktivasi tidak valid")
 	}
 
 	diminta := parseStringList(perm.CakupanDiminta)
@@ -220,7 +225,7 @@ func (s *berbagiService) Jawab(
 
 	for _, tab := range disetujui {
 		if !contains(diminta, tab) {
-			return "", ErrBerbagiCakupanSalah
+			return ErrBerbagiCakupanSalah
 		}
 	}
 
@@ -236,14 +241,26 @@ func (s *berbagiService) Jawab(
 		time.Duration(req.DurasiHari) * 24 * time.Hour,
 	)
 
-	pemintaKEK, err := unwrapUserKEK(
-		s.db.WithContext(ctx),
-		perm.PemintaID,
-	)
-	if err != nil {
-		return "", err
+	// Mode otomatis: DEK langsung dibungkus KEK peminta.
+	// Mode manual: DEK dibungkus kunci bersama yang dibuat pemilik di
+	// perambannya. Peminta baru bisa memakai data setelah mengaktifkan
+	// berbagi dengan kunci yang sama (lihat Aktifkan).
+	var pembungkus []byte
+	var hashKunci string
+	if mode == "manual" {
+		kunci, err := dekodeKunciBersama(req.KunciBersama)
+		if err != nil {
+			return err
+		}
+		pembungkus = kunci
+		hashKunci = hashKunciBersama(kunci)
+	} else {
+		pembungkus, err = unwrapUserKEK(s.db.WithContext(ctx), perm.PemintaID)
+		if err != nil {
+			return err
+		}
 	}
-	defer clear(pemintaKEK)
+	defer clear(pembungkus)
 
 	var kunciBaru []entity.KunciBerbagi
 	tabBerhasil := make([]string, 0, len(disetujui))
@@ -258,10 +275,10 @@ func (s *berbagiService) Jawab(
 				perm.ID,
 				scope,
 				expiry,
-				pemintaKEK,
+				pembungkus,
 			)
 			if err != nil {
-				return "", err
+				return err
 			}
 
 			if len(keys) > 0 {
@@ -288,7 +305,7 @@ func (s *berbagiService) Jawab(
 			if errors.Is(err, ErrBerbagiTidakDitemukan) {
 				continue
 			}
-			return "", err
+			return err
 		}
 
 		if b.Status != "terunggah" {
@@ -301,10 +318,10 @@ func (s *berbagiService) Jawab(
 			perm.ID,
 			b,
 			expiry,
-			pemintaKEK,
+			pembungkus,
 		)
 		if err != nil {
-			return "", err
+			return err
 		}
 
 		if len(keys) > 0 {
@@ -314,23 +331,13 @@ func (s *berbagiService) Jawab(
 	}
 
 	if len(tabBerhasil) == 0 && len(berkasBerhasil) == 0 {
-		return "", errors.New(
+		return errors.New(
 			"tidak ada data yang bisa dibagikan untuk cakupan tersebut",
 		)
 	}
 
-	var kodeAktivasi string
-	var hashAktivasi string
-	var errKode error
-
 	statusBaru := entity.StatusBerbagiDisetujui
-
 	if mode == "manual" {
-		kodeAktivasi, hashAktivasi, errKode = buatKodeAktivasi()
-		if errKode != nil {
-			return "", errKode
-		}
-
 		statusBaru = entity.StatusBerbagiMenungguAktivasi
 	}
 
@@ -349,7 +356,7 @@ func (s *berbagiService) Jawab(
 		if mode == "manual" {
 			kodeSampai := expiry
 
-			perubahan["kode_aktivasi_hash"] = hashAktivasi
+			perubahan["kode_aktivasi_hash"] = hashKunci
 			perubahan["kode_aktivasi_sampai"] = &kodeSampai
 		} else {
 			perubahan["kode_aktivasi_hash"] = ""
@@ -372,37 +379,31 @@ func (s *berbagiService) Jawab(
 
 		return repoTx.SimpanKunci(ctx, kunciBaru)
 	})
-	if err != nil {
-		return "", err
-	}
-
-	// Only return the plaintext code once, to the owner.
-	return kodeAktivasi, nil
+	return err
 }
 
-func buatKodeAktivasi() (string, string, error) {
-	raw := make([]byte, 32)
-
-	if _, err := rand.Read(raw); err != nil {
-		return "", "", err
+// dekodeKunciBersama memeriksa kunci AES-256 yang dibuat pemilik di peramban.
+func dekodeKunciBersama(teks string) ([]byte, error) {
+	kunci, err := base64.RawURLEncoding.DecodeString(teks)
+	if err != nil || len(kunci) != panjangKunciBersama {
+		return nil, ErrKunciBersamaTidakValid
 	}
-
-	kode := base64.RawURLEncoding.EncodeToString(raw)
-	hash := sha256.Sum256([]byte(kode))
-
-	return kode, hex.EncodeToString(hash[:]), nil
+	return kunci, nil
 }
 
-func cocokKodeAktivasi(kode, hashTersimpan string) bool {
-	if kode == "" || hashTersimpan == "" {
+// Hanya hash kunci bersama yang disimpan, untuk menolak kunci salah lebih
+// awal. Kuncinya sendiri tidak pernah ditulis ke DB.
+func hashKunciBersama(kunci []byte) string {
+	hash := sha256.Sum256(kunci)
+	return hex.EncodeToString(hash[:])
+}
+
+func cocokKunciBersama(kunci []byte, hashTersimpan string) bool {
+	if len(kunci) == 0 || hashTersimpan == "" {
 		return false
 	}
-
-	hash := sha256.Sum256([]byte(kode))
-	kandidat := hex.EncodeToString(hash[:])
-
 	return subtle.ConstantTimeCompare(
-		[]byte(kandidat),
+		[]byte(hashKunciBersama(kunci)),
 		[]byte(hashTersimpan),
 	) == 1
 }
@@ -440,12 +441,32 @@ func (s *berbagiService) Aktifkan(
 		return ErrBerbagiKedaluwarsa
 	}
 
-	if !cocokKodeAktivasi(kode, perm.KodeAktivasiHash) {
+	kunci, err := dekodeKunciBersama(kode)
+	if err != nil {
+		return ErrBerbagiKodeAktivasiSalah
+	}
+	defer clear(kunci)
+	if !cocokKunciBersama(kunci, perm.KodeAktivasiHash) {
 		return ErrBerbagiKodeAktivasiSalah
 	}
 
+	pemintaKEK, err := unwrapUserKEK(s.db.WithContext(ctx), perm.PemintaID)
+	if err != nil {
+		return err
+	}
+	defer clear(pemintaKEK)
+
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		repoTx := repository.NewBerbagiRepository(tx)
+
+		// Pindahkan DEK dari bungkus kunci bersama ke bungkus KEK peminta,
+		// agar jalur baca data sama dengan mode otomatis. Setelah ini kunci
+		// bersama tidak dibutuhkan lagi dan hash-nya dihapus.
+		if err := bungkusUlangUntukPeminta(
+			tx, perm, kunci, pemintaKEK,
+		); err != nil {
+			return err
+		}
 
 		rows, err := repoTx.UpdateStatus(
 			ctx,
@@ -469,14 +490,55 @@ func (s *berbagiService) Aktifkan(
 	})
 }
 
-// transferScopeKeys membungkus ulang DEK scope milik pemilik memakai KEK peminta.
+// bungkusUlangUntukPeminta membuka setiap DEK berbagi dengan kunci bersama
+// lalu membungkusnya lagi dengan KEK peminta. AAD tidak berubah, sehingga
+// kunci tetap terikat pada permintaan, jenis, referensi, dan masa berlaku.
+func bungkusUlangUntukPeminta(
+	tx *gorm.DB,
+	perm *entity.PermintaanBerbagi,
+	kunciBersama, pemintaKEK []byte,
+) error {
+	var daftar []entity.KunciBerbagi
+	if err := tx.Where("permintaan_id = ?", perm.ID).Find(&daftar).Error; err != nil {
+		return err
+	}
+	for _, k := range daftar {
+		wrapped, err := utils.UnmarshalWrappedKey(k.KunciTerbungkus)
+		if err != nil {
+			return err
+		}
+		aad := shareAAD(perm.ID, k.Jenis, k.RefID, k.Algoritma, *perm.BerlakuSampai)
+		dek, err := utils.UnwrapKey(kunciBersama, wrapped, aad)
+		if err != nil {
+			return ErrBerbagiKodeAktivasiSalah
+		}
+		rewrapped, err := utils.WrapKey(pemintaKEK, dek, aad)
+		clear(dek)
+		if err != nil {
+			return err
+		}
+		rewrappedBytes, err := utils.MarshalWrappedKey(rewrapped)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&entity.KunciBerbagi{}).
+			Where("id = ?", k.ID).
+			Update("kunci_terbungkus", rewrappedBytes).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// transferScopeKeys membungkus ulang DEK scope milik pemilik memakai kunci
+// pembungkus: KEK peminta (mode otomatis) atau kunci bersama (mode manual).
 // Return kosong bila scope tersebut belum pernah dibuat (belum ada data).
 func (s *berbagiService) transferScopeKeys(
 	ctx context.Context,
 	pemilikID, permintaanID uuid.UUID,
 	scope string,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	var row entity.EncryptionKeySet
 	err := s.db.WithContext(ctx).
@@ -512,7 +574,7 @@ func (s *berbagiService) transferScopeKeys(
 			return nil, err
 		}
 		aad := shareAAD(permintaanID, "scope", scope, algo, expiry)
-		rewrapped, err := utils.WrapKey(pemintaKEK, ownerDEK, aad)
+		rewrapped, err := utils.WrapKey(pembungkus, ownerDEK, aad)
 		clear(ownerDEK)
 		if err != nil {
 			return nil, err
@@ -538,12 +600,12 @@ func (s *berbagiService) transferBerkasKeys(
 	pemilikID, permintaanID uuid.UUID,
 	berkas entity.Berkas,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	if berkas.KodeBerkas == KodeVideo || berkas.KodeBerkas == KodeDokumen {
-		return s.transferChunkKeys(ctx, pemilikID, permintaanID, berkas, expiry, pemintaKEK)
+		return s.transferChunkKeys(ctx, pemilikID, permintaanID, berkas, expiry, pembungkus)
 	}
-	return s.transferSingleBerkasKeys(ctx, pemilikID, permintaanID, berkas, expiry, pemintaKEK)
+	return s.transferSingleBerkasKeys(ctx, pemilikID, permintaanID, berkas, expiry, pembungkus)
 }
 
 func (s *berbagiService) transferSingleBerkasKeys(
@@ -551,7 +613,7 @@ func (s *berbagiService) transferSingleBerkasKeys(
 	pemilikID, permintaanID uuid.UUID,
 	berkas entity.Berkas,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	pemilikKEK, err := unwrapUserKEK(s.db.WithContext(ctx), pemilikID)
 	if err != nil {
@@ -574,7 +636,7 @@ func (s *berbagiService) transferSingleBerkasKeys(
 			return nil, err
 		}
 		aad := shareAAD(permintaanID, "berkas", refID, e.Algoritma, expiry)
-		rewrapped, err := utils.WrapKey(pemintaKEK, ownerDEK, aad)
+		rewrapped, err := utils.WrapKey(pembungkus, ownerDEK, aad)
 		clear(ownerDEK)
 		if err != nil {
 			return nil, err
@@ -599,7 +661,7 @@ func (s *berbagiService) transferChunkKeys(
 	pemilikID, permintaanID uuid.UUID,
 	berkas entity.Berkas,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	pemilikKEK, err := unwrapUserKEK(s.db.WithContext(ctx), pemilikID)
 	if err != nil {
@@ -659,7 +721,7 @@ func (s *berbagiService) transferChunkKeys(
 				return nil, err
 			}
 			aad := shareAAD(permintaanID, "chunk", refID, algo, expiry)
-			rewrapped, err := utils.WrapKey(pemintaKEK, ownerDEK, aad)
+			rewrapped, err := utils.WrapKey(pembungkus, ownerDEK, aad)
 			clear(ownerDEK)
 			if err != nil {
 				return nil, err

@@ -21,6 +21,9 @@ type JawabPermintaanBerbagiRequest struct {
 	DurasiHari int       `json:"durasi_hari" binding:"min=1,max=30"`
 	Pesan      string    `json:"pesan"`
 	Mode       string    `json:"mode"`
+	// KunciBersama: AES-256 acak (base64url) buatan pemilik, wajib pada
+	// mode manual. Peminta menerimanya lewat paket RSA-OAEP di luar aplikasi.
+	KunciBersama string `json:"kunci_bersama"`
 }
 
 // Paket = kunci simetris yang sudah dienkripsi dengan kunci publik penerima.
@@ -64,6 +67,7 @@ type UserBerbagiListResponse struct {
 	StatusBerbagi *string   `json:"status_berbagi"`
 }
 
+// Kode = kunci bersama (base64url) hasil membuka paket RSA-OAEP.
 type AktifkanBerbagiRequest struct {
 	Kode string `json:"kode" binding:"required,min=20,max=100"`
 }
@@ -75,4 +79,15 @@ type BerbagiBerkasInfoResponse struct {
 	UkuranByte int64  `json:"ukuran_byte"`
 	Chunked    bool   `json:"chunked"`
 	ChunkCount int    `json:"chunk_count"`
+}
+
+// KunciPublik berisi kunci publik RSA (SPKI DER) dalam base64 standar.
+type SimpanKunciPublikRequest struct {
+	KunciPublik string `json:"kunci_publik" binding:"required,base64,max=1000"`
+}
+
+type KunciPublikResponse struct {
+	NamaPengguna string `json:"nama_pengguna"`
+	KunciPublik  string `json:"kunci_publik"`
+	Sidik        string `json:"sidik"`
 }
