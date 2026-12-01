@@ -231,12 +231,6 @@ func (s *berbagiService) Jawab(
 		berkasDisetujui = *req.BerkasIDs
 	}
 
-	for _, bid := range berkasDisetujui {
-		if !contains(berkasDiminta, bid) {
-			return "", ErrBerbagiTidakDiizinkan
-		}
-	}
-
 	expiry := time.Now().Add(
 		time.Duration(req.DurasiHari) * 24 * time.Hour,
 	)
