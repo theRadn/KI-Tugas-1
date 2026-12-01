@@ -753,18 +753,30 @@ func (s *berbagiService) LihatBiodata(
 		}
 	}()
 
-	// Query langsung dengan material pemilik → serializer memakai kunci asli.
+	// Query hanya mengambil kolom yang sesuai dengan tab agar serializer
+	// tidak mencoba mendekripsi tabel induk/relasi lain yang kuncinya tidak dimuat.
 	qctx := entity.WithKeyMaterial(ctx, materials)
 	var b entity.Biodata
-	err = s.db.WithContext(qctx).
-		Preload("Pendidikan.NilaiTKA").
-		Preload("Keluarga").
-		Preload("Rumah").
-		Preload("CatatanKhusus").
-		Preload("PendukungEkonomi").
-		Where("user_id = ?", perm.PemilikID).
-		First(&b).Error
-	if err != nil {
+
+	query := s.db.WithContext(qctx).Where("user_id = ?", perm.PemilikID)
+	switch tab {
+	case "data-diri":
+		// Mengambil seluruh kolom tabel biodata (membutuhkan kunci scope "biodata")
+	case "pendidikan":
+		query = query.Select("id").Preload("Pendidikan.NilaiTKA")
+	case "keluarga":
+		query = query.Select("id").Preload("Keluarga")
+	case "rumah":
+		query = query.Select("id").Preload("Rumah")
+	case "catatan-khusus":
+		query = query.Select("id").Preload("CatatanKhusus")
+	case "pendukung":
+		query = query.Select("id").Preload("PendukungEkonomi")
+	default:
+		return nil, ErrBerbagiCakupanSalah
+	}
+
+	if err := query.First(&b).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrBerbagiTidakDitemukan
 		}
