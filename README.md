@@ -61,6 +61,22 @@ plaintext.
   (PBKDF2-SHA256, AES-256-GCM), and can be restored from a downloaded backup.
   The server only stores the public key.
 
+* **Digital signatures (PDF).** When a PDF document finishes uploading, the
+server signs it with the owner's RSA-2048 key: a SHA-256 hash of the file
+(minus the signature hole) goes into a CMS/PKCS#7 detached SignedData built by
+hand in `utils/cms.go`, embedded through an incremental update
+(`/Type /Sig`, `/SubFilter /adbe.pkcs7.detached`, `/ByteRange`) in
+`utils/pdfsign.go`. The original bytes are never changed. Each user gets a
+key pair and a self-signed certificate on first use or on request; the
+private key is stored wrapped with the user's KEK.
+  * A signature is accepted only when the CMS verifies, the hash matches, and
+  the signer certificate is exactly the one registered for the expected
+  owner, never by the name inside the certificate.
+  * The owner verifies their own PDFs, a requester verifies PDFs shared with
+  them, and anyone logged in can upload a PDF to find out which SIPMABA user
+  signed it. The certificate can be downloaded and imported into a PDF reader
+  as a trusted identity.
+
 ## Endpoints
 
 All endpoints are under `/api` and encrypted, except for `/handshake`.
@@ -92,9 +108,17 @@ All endpoints are under `/api` and encrypted, except for `/handshake`.
 | GET, PUT | `/berbagi/kunci-publik` (PUT body `kunci_publik`, SPKI base64) | yes |
 | GET | `/berbagi/:id/kunci-peminta` (owner of the request only) | yes |
 | POST | `/berbagi/kirim-kunci` (body `nama_pengguna_penerima`, `paket`, `sidik`) | yes |
+| GET | `/documents/:id/verify` (owner), `/berbagi/:id/berkas/:berkasID/verifikasi` (requester) | yes |
+| POST | `/tanda-tangan/verifikasi` (body `isi_base64`, PDF up to 700 KB) | yes |
+| GET, POST | `/tanda-tangan/sertifikat` (POST creates the key pair if missing) | yes |
 | GET | `/berbagi/:id/biodata/:tab`, `/berbagi/:id/berkas/:berkasID`, `.../info`, `.../chunk/:index` | yes |
 
 ## Known Limitations
+
+* The signing key is held by the server (wrapped with the user's KEK), so a
+compromised server could sign in a user's name. Certificates are self-signed,
+so third-party readers show the signature as valid only after the certificate
+is imported as trusted.
 
 * The server sees the shared key briefly while
 approving and activating. This is accepted because the server already holds

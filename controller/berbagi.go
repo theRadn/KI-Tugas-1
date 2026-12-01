@@ -48,6 +48,7 @@ func mapBerbagiError(c *gin.Context, err error) {
 		c.JSON(http.StatusGone, gin.H{"error": err.Error()})
 	case errors.Is(err, service.ErrBerbagiCakupanSalah),
 		errors.Is(err, service.ErrBerbagiDurasiSalah),
+		errors.Is(err, service.ErrBerbagiBukanPdf),
 		errors.Is(err, service.ErrKunciPublikTidakValid),
 		errors.Is(err, service.ErrKunciBersamaTidakValid),
 		errors.Is(err, service.ErrBerbagiModeSalah),
@@ -444,4 +445,28 @@ func (h *BerbagiController) KunciPublikPeminta(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+// GET /api/berbagi/:id/berkas/:berkasID/verifikasi
+func (h *BerbagiController) VerifikasiTandaTangan(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "id tidak valid"})
+		return
+	}
+	berkasID, err := uuid.Parse(c.Param("berkasID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "berkas_id tidak valid"})
+		return
+	}
+	hasil, err := h.svc.VerifikasiTandaTangan(c.Request.Context(), userID, id, berkasID)
+	if err != nil {
+		mapBerbagiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, hasil)
 }
