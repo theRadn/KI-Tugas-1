@@ -5,10 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"errors"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,7 +30,10 @@ type HasilVerifikasi struct {
 	Valid         bool   `json:"valid"`
 	Utuh          bool   `json:"utuh"`
 	PenandaTangan string `json:"penanda_tangan,omitempty"`
-	Pesan         string `json:"pesan,omitempty"`
+	// SidikSertifikat: SHA-256 sertifikat penanda tangan, untuk dicocokkan
+	// dengan yang tertera di halaman Tanda tangan milik penanda tangan.
+	SidikSertifikat string `json:"sidik_sertifikat,omitempty"`
+	Pesan           string `json:"pesan,omitempty"`
 }
 
 func NewSignatureService(db *gorm.DB) *SignatureService {
@@ -54,30 +60,49 @@ func (s *SignatureService) VerifikasiPdf(ctx context.Context, userID uuid.UUID, 
 	if err := s.db.WithContext(ctx).First(&user, "id = ?", userID).Error; err != nil {
 		return HasilVerifikasi{}, err
 	}
+	return verifikasiTerhadap(pdf, user.SignCert), nil
+}
 
+// verifikasiTerhadap memeriksa tanda tangan PDF dan memastikan sertifikat
+// penanda tangannya sama persis dengan certDiharapkan (sertifikat pemilik
+// dokumen yang tersimpan di server). Tanpa pencocokan ini, siapa pun bisa
+// menandatangani ulang dengan sertifikat buatannya sendiri.
+func verifikasiTerhadap(pdf, certDiharapkan []byte) HasilVerifikasi {
 	cms, hash, utuh, err := utils.BacaTandaTangan(pdf)
 	if err != nil {
-		return HasilVerifikasi{Pesan: err.Error()}, nil
+		return HasilVerifikasi{Pesan: err.Error()}
 	}
 	cert, err := utils.PeriksaCMS(cms, hash)
 	if err != nil {
-		return HasilVerifikasi{Utuh: utuh, Pesan: err.Error()}, nil
+		return HasilVerifikasi{Utuh: utuh, Pesan: err.Error()}
 	}
 
-	// mastiin sertifikat yang dipakai buat verifikasi adalah milik pemilik dokumen.
-	if len(user.SignCert) == 0 || !bytes.Equal(cert.Raw, user.SignCert) {
-		return HasilVerifikasi{
-			Utuh:          utuh,
-			PenandaTangan: cert.Subject.CommonName,
-			Pesan:         "sertifikat bukan milik pemilik dokumen",
-		}, nil
+	hasil := HasilVerifikasi{
+		Utuh:            utuh,
+		PenandaTangan:   cert.Subject.CommonName,
+		SidikSertifikat: sidikSertifikat(cert.Raw),
+	}
+	if len(certDiharapkan) == 0 || !bytes.Equal(cert.Raw, certDiharapkan) {
+		hasil.Pesan = "sertifikat bukan milik pemilik dokumen"
+		return hasil
 	}
 
-	hasil := HasilVerifikasi{Valid: true, Utuh: utuh, PenandaTangan: cert.Subject.CommonName}
+	hasil.Valid = true
 	if !utuh {
 		hasil.Pesan = "ada data yang ditambahkan setelah PDF ditandatangani"
 	}
-	return hasil, nil
+	return hasil
+}
+
+// sidikSertifikat: SHA-256 sertifikat DER, ditulis per 2 byte "AB12 CD34 ...".
+func sidikSertifikat(der []byte) string {
+	h := sha256.Sum256(der)
+	s := strings.ToUpper(hex.EncodeToString(h[:]))
+	bagian := make([]string, 0, len(s)/4)
+	for i := 0; i < len(s); i += 4 {
+		bagian = append(bagian, s[i:i+4])
+	}
+	return strings.Join(bagian, " ")
 }
 
 // membuka kunci privat pengguna, atau membuat pasangan kunci RSA dan sertifikat self-signed baru klo pengguna belum punya.
