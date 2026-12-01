@@ -45,6 +45,21 @@ Passwords are hashed with bcrypt.
 * **Rate limiting.** Global limit of 100/minute, login and registration 5/minute, handshake
 5 then 1/minute per IP. Video chunk and document routes have their own quota of
 300/minute and are excluded from the global limiter.
+* **Data sharing.** A user requests another user's biodata tabs or files; the
+owner approves a subset for 1-30 days and can revoke it. The owner's data keys
+(DEKs) are re-wrapped per request and stored in `kunci_berbagi`, never in
+plaintext.
+  * *Automatic mode:* the DEKs are wrapped with the requester's KEK and the
+  data opens immediately.
+  * *Manual mode:* the owner's browser generates a random AES-256 key, encrypts
+  it with the requester's RSA-OAEP 2048 public key (SHA-256), and the owner
+  sends that packet over WhatsApp or email. The server receives the raw key
+  once with the approval, wraps the DEKs with it, and keeps only its SHA-256
+  hash. The requester decrypts the packet with their private key in the
+  browser and submits the key to `/aktifkan`, which re-wraps the DEKs with
+  the requester's KEK and deletes the hash.
+  * Each user's private key stays in their browser, wrapped with a password
+  (PBKDF2-SHA256, AES-256-GCM). The server only stores the public key.
 
 ## Endpoints
 
@@ -69,8 +84,22 @@ All endpoints are under `/api` and encrypted, except for `/handshake`.
 | GET | `/beranda` | yes |
 | GET | `/analisis/berkas` | yes |
 | POST | `/analisis/uji-dekripsi` (body `berkas_id`, `jumlah_percobaan` 1-100) | yes |
+| GET | `/berbagi/users`, `/berbagi/masuk`, `/berbagi/keluar`, `/berbagi/:id` | yes |
+| POST | `/berbagi` (body `nama_pengguna_pemilik`, `cakupan`, `berkas_ids`, `durasi_hari`, `pesan`) | yes |
+| POST | `/berbagi/:id/jawab` (body `setuju`, `cakupan`, `berkas_ids`, `durasi_hari`, `mode` `automatic\|manual`, `kunci_bersama` base64url for manual) | yes |
+| POST | `/berbagi/:id/aktifkan` (body `kode` = shared key, base64url) | yes |
+| POST | `/berbagi/:id/cabut`, DELETE `/berbagi/:id` | yes |
+| GET, PUT | `/berbagi/kunci-publik` (PUT body `kunci_publik`, SPKI base64) | yes |
+| GET | `/berbagi/:id/kunci-peminta` (owner of the request only) | yes |
+| POST | `/berbagi/kirim-kunci` (body `nama_pengguna_penerima`, `paket`, `sidik`) | yes |
+| GET | `/berbagi/:id/biodata/:tab`, `/berbagi/:id/berkas/:berkasID`, `.../info`, `.../chunk/:index` | yes |
 
 ## Known Limitations
+
+* In manual sharing mode the server sees the shared key briefly while
+approving and activating. This is accepted because the server already holds
+every user's KEK for server-side encryption; the asymmetric layer protects
+the key while it travels outside the app.
 
 * DES and RC4 are insecure, they are used because they were required by the assignment.
 * A single set of file keys is used for all users, stored in `.env`. The same key is also used as the file HMAC key.
