@@ -49,17 +49,17 @@ Passwords are hashed with bcrypt.
 owner approves a subset for 1-30 days and can revoke it. The owner's data keys
 (DEKs) are re-wrapped per request and stored in `kunci_berbagi`, never in
 plaintext.
-  * *Automatic mode:* the DEKs are wrapped with the requester's KEK and the
-  data opens immediately.
-  * *Manual mode:* the owner's browser generates a random AES-256 key, encrypts
+  * On approval the owner's browser generates a random AES-256 key, encrypts
   it with the requester's RSA-OAEP 2048 public key (SHA-256), and the owner
   sends that packet over WhatsApp or email. The server receives the raw key
   once with the approval, wraps the DEKs with it, and keeps only its SHA-256
   hash. The requester decrypts the packet with their private key in the
   browser and submits the key to `/aktifkan`, which re-wraps the DEKs with
-  the requester's KEK and deletes the hash.
+  the requester's KEK and deletes the hash. There is no mode that skips the
+  packet.
   * Each user's private key stays in their browser, wrapped with a password
-  (PBKDF2-SHA256, AES-256-GCM). The server only stores the public key.
+  (PBKDF2-SHA256, AES-256-GCM), and can be restored from a downloaded backup.
+  The server only stores the public key.
 
 ## Endpoints
 
@@ -86,7 +86,7 @@ All endpoints are under `/api` and encrypted, except for `/handshake`.
 | POST | `/analisis/uji-dekripsi` (body `berkas_id`, `jumlah_percobaan` 1-100) | yes |
 | GET | `/berbagi/users`, `/berbagi/masuk`, `/berbagi/keluar`, `/berbagi/:id` | yes |
 | POST | `/berbagi` (body `nama_pengguna_pemilik`, `cakupan`, `berkas_ids`, `durasi_hari`, `pesan`) | yes |
-| POST | `/berbagi/:id/jawab` (body `setuju`, `cakupan`, `berkas_ids`, `durasi_hari`, `mode` `automatic\|manual`, `kunci_bersama` base64url for manual) | yes |
+| POST | `/berbagi/:id/jawab` (body `setuju`, `cakupan`, `berkas_ids`, `durasi_hari`, `kunci_bersama` base64url, required when approving) | yes |
 | POST | `/berbagi/:id/aktifkan` (body `kode` = shared key, base64url) | yes |
 | POST | `/berbagi/:id/cabut`, DELETE `/berbagi/:id` | yes |
 | GET, PUT | `/berbagi/kunci-publik` (PUT body `kunci_publik`, SPKI base64) | yes |
@@ -96,7 +96,7 @@ All endpoints are under `/api` and encrypted, except for `/handshake`.
 
 ## Known Limitations
 
-* In manual sharing mode the server sees the shared key briefly while
+* The server sees the shared key briefly while
 approving and activating. This is accepted because the server already holds
 every user's KEK for server-side encryption; the asymmetric layer protects
 the key while it travels outside the app.
