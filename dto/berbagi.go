@@ -15,12 +15,12 @@ type BuatPermintaanBerbagiRequest struct {
 }
 
 type JawabPermintaanBerbagiRequest struct {
-	Setuju     bool     `json:"setuju"`
-	Cakupan    []string `json:"cakupan"`
-	BerkasIDs  []string `json:"berkas_ids"`
-	DurasiHari int      `json:"durasi_hari" binding:"min=1,max=30"`
-	Pesan      string   `json:"pesan"`
-	Mode       string   `json:"mode"`
+	Setuju     bool      `json:"setuju"`
+	Cakupan    *[]string `json:"cakupan"`
+	BerkasIDs  *[]string `json:"berkas_ids"`
+	DurasiHari int       `json:"durasi_hari" binding:"min=1,max=30"`
+	Pesan      string    `json:"pesan"`
+	Mode       string    `json:"mode"`
 }
 
 // Paket = kunci simetris yang sudah dienkripsi dengan kunci publik penerima.

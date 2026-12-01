@@ -210,10 +210,11 @@ func (s *berbagiService) Jawab(
 	}
 
 	diminta := parseStringList(perm.CakupanDiminta)
-	disetujui := req.Cakupan
-
-	if len(disetujui) == 0 {
+	var disetujui []string
+	if req.Cakupan == nil {
 		disetujui = diminta
+	} else {
+		disetujui = *req.Cakupan
 	}
 
 	for _, tab := range disetujui {
@@ -223,10 +224,11 @@ func (s *berbagiService) Jawab(
 	}
 
 	berkasDiminta := parseStringList(perm.BerkasDiminta)
-	berkasDisetujui := req.BerkasIDs
-
-	if len(berkasDisetujui) == 0 {
+	var berkasDisetujui []string
+	if req.BerkasIDs == nil {
 		berkasDisetujui = berkasDiminta
+	} else {
+		berkasDisetujui = *req.BerkasIDs
 	}
 
 	for _, bid := range berkasDisetujui {
