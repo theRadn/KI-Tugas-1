@@ -48,7 +48,9 @@ func mapBerbagiError(c *gin.Context, err error) {
 		c.JSON(http.StatusGone, gin.H{"error": err.Error()})
 	case errors.Is(err, service.ErrBerbagiCakupanSalah),
 		errors.Is(err, service.ErrBerbagiDurasiSalah),
-		errors.Is(err, service.ErrKunciPublikTidakValid):
+		errors.Is(err, service.ErrKunciPublikTidakValid),
+		errors.Is(err, service.ErrKunciBersamaTidakValid),
+		errors.Is(err, service.ErrBerbagiKodeAktivasiSalah):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
