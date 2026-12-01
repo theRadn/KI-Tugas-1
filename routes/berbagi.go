@@ -29,4 +29,5 @@ func RegisterBerbagiRoutes(r *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/users", berbagiHandler.GetAllUsersWithStatusBerbagi)
 	g.DELETE("/:id", berbagiHandler.Batalkan)
 	g.GET("/:id/berkas/:berkasID/info", berbagiHandler.InfoBerkas)
+	g.GET("/:id/berkas/:berkasID/verifikasi", berbagiHandler.VerifikasiTandaTangan)
 }
