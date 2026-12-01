@@ -233,18 +233,12 @@ func mustUUID(t *testing.T, s string) uuid.UUID {
 	return id
 }
 
-func TestBerbagiOtomatisTetapLangsungAktif(t *testing.T) {
+func TestBerbagiModeOtomatisDitolak(t *testing.T) {
 	db := siapkanDB(t)
 	ctx := context.Background()
 	svc := NewBerbagiService(db)
 	pemilik := daftarPengguna(t, db, "pemilik")
 	peminta := daftarPengguna(t, db, "peminta")
-
-	body, _ := json.Marshal(map[string]string{"nama_ijazah": "Budi Pemilik"})
-	bio := NewBiodataService(repository.NewBiodataRepository(db))
-	if err := bio.SaveTab(ctx, pemilik.ID.String(), "data-diri", body); err != nil {
-		t.Fatal(err)
-	}
 
 	perm, err := svc.BuatPermintaan(ctx, peminta.ID, dto.BuatPermintaanBerbagiRequest{
 		NamaPenggunaPemilik: "pemilik", Cakupan: []string{"data-diri"}, DurasiHari: 7,
@@ -254,17 +248,15 @@ func TestBerbagiOtomatisTetapLangsungAktif(t *testing.T) {
 	}
 	id := mustUUID(t, perm.ID)
 
+	// Tanpa paket kunci, persetujuan tidak boleh langsung membuka data.
 	if err := svc.Jawab(ctx, pemilik.ID, id, dto.JawabPermintaanBerbagiRequest{
 		Setuju: true, DurasiHari: 7, Mode: "automatic",
-	}); err != nil {
-		t.Fatal(err)
+	}); !errors.Is(err, ErrBerbagiModeSalah) {
+		t.Fatalf("mode otomatis harus ditolak, dapat %v", err)
 	}
-
-	data, err := svc.LihatBiodata(ctx, peminta.ID, id, "data-diri")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(fmt.Sprintf("%+v", data), "Budi Pemilik") {
-		t.Fatalf("data pemilik tidak terbaca pada mode otomatis: %+v", data)
+	if err := svc.Jawab(ctx, pemilik.ID, id, dto.JawabPermintaanBerbagiRequest{
+		Setuju: true, DurasiHari: 7,
+	}); !errors.Is(err, ErrKunciBersamaTidakValid) {
+		t.Fatalf("persetujuan tanpa kunci bersama harus ditolak, dapat %v", err)
 	}
 }

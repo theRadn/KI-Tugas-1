@@ -50,6 +50,7 @@ func mapBerbagiError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBerbagiDurasiSalah),
 		errors.Is(err, service.ErrKunciPublikTidakValid),
 		errors.Is(err, service.ErrKunciBersamaTidakValid),
+		errors.Is(err, service.ErrBerbagiModeSalah),
 		errors.Is(err, service.ErrBerbagiKodeAktivasiSalah):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
@@ -153,18 +154,11 @@ func (h *BerbagiController) Jawab(c *gin.Context) {
 		return
 	}
 
-	response := gin.H{
-		"status": "ok",
-		"mode":   req.Mode,
+	status := "ditolak"
+	if req.Setuju {
+		status = "menunggu_aktivasi"
 	}
-
-	if req.Setuju && req.Mode == "manual" {
-		response["status"] = "menunggu_aktivasi"
-	} else if req.Setuju {
-		response["status"] = "disetujui"
-	}
-
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, gin.H{"status": status})
 }
 
 // POST /api/berbagi/:id/aktifkan
