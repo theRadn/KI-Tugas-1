@@ -140,7 +140,7 @@ func (h *BerbagiController) Jawab(c *gin.Context) {
 		return
 	}
 
-	kode, err := h.svc.Jawab(
+	err = h.svc.Jawab(
 		c.Request.Context(),
 		userID,
 		id,
@@ -157,7 +157,6 @@ func (h *BerbagiController) Jawab(c *gin.Context) {
 	}
 
 	if req.Setuju && req.Mode == "manual" {
-		response["activation_code"] = kode
 		response["status"] = "menunggu_aktivasi"
 	} else if req.Setuju {
 		response["status"] = "disetujui"
