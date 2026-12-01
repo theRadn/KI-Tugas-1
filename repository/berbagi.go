@@ -142,3 +142,10 @@ func (r *BerbagiRepository) GetAllUsersWithStatusBerbagi(
 // DB mengembalikan handle agar service bisa menjalankan query tambahan
 // (mis. biodata dengan key material) tanpa mengimpor gorm langsung.
 func (r *BerbagiRepository) DB() *gorm.DB { return r.db }
+
+func (r *BerbagiRepository) SimpanKunciPublik(ctx context.Context, userID uuid.UUID, spki []byte) error {
+	return r.db.WithContext(ctx).
+		Model(&entity.User{}).
+		Where("id = ?", userID).
+		Update("kunci_publik_berbagi", spki).Error
+}

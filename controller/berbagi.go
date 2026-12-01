@@ -35,7 +35,8 @@ func userIDDariContext(c *gin.Context) (uuid.UUID, bool) {
 
 func mapBerbagiError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, service.ErrBerbagiTidakDitemukan):
+	case errors.Is(err, service.ErrBerbagiTidakDitemukan),
+		errors.Is(err, service.ErrKunciPublikBelumAda):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case errors.Is(err, service.ErrBerbagiTidakDiizinkan),
 		errors.Is(err, service.ErrBerbagiBerkasSalah),
@@ -46,7 +47,8 @@ func mapBerbagiError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrBerbagiKedaluwarsa):
 		c.JSON(http.StatusGone, gin.H{"error": err.Error()})
 	case errors.Is(err, service.ErrBerbagiCakupanSalah),
-		errors.Is(err, service.ErrBerbagiDurasiSalah):
+		errors.Is(err, service.ErrBerbagiDurasiSalah),
+		errors.Is(err, service.ErrKunciPublikTidakValid):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -394,5 +396,57 @@ func (h *BerbagiController) InfoBerkas(c *gin.Context) {
 		return
 	}
 
+	c.JSON(http.StatusOK, resp)
+}
+
+// PUT /api/berbagi/kunci-publik
+func (h *BerbagiController) SimpanKunciPublik(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+	var req dto.SimpanKunciPublikRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	resp, err := h.svc.SimpanKunciPublik(c.Request.Context(), userID, req)
+	if err != nil {
+		mapBerbagiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// GET /api/berbagi/kunci-publik
+func (h *BerbagiController) KunciPublikSaya(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+	resp, err := h.svc.KunciPublikSaya(c.Request.Context(), userID)
+	if err != nil {
+		mapBerbagiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// GET /api/berbagi/:id/kunci-peminta
+func (h *BerbagiController) KunciPublikPeminta(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "id tidak valid"})
+		return
+	}
+	resp, err := h.svc.KunciPublikPeminta(c.Request.Context(), userID, id)
+	if err != nil {
+		mapBerbagiError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, resp)
 }

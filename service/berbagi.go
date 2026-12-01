@@ -59,6 +59,9 @@ type BerbagiService interface {
 	GetAllUsersWithStatusBerbagi(userID uuid.UUID) ([]dto.UserBerbagiListResponse, error)
 	Batalkan(ctx context.Context, pemintaID, id uuid.UUID) error
 	InfoBerkas(ctx context.Context, pemintaID, id, berkasID uuid.UUID) (dto.BerbagiBerkasInfoResponse, error)
+	SimpanKunciPublik(ctx context.Context, userID uuid.UUID, req dto.SimpanKunciPublikRequest) (dto.KunciPublikResponse, error)
+	KunciPublikSaya(ctx context.Context, userID uuid.UUID) (dto.KunciPublikResponse, error)
+	KunciPublikPeminta(ctx context.Context, pemilikID, id uuid.UUID) (dto.KunciPublikResponse, error)
 }
 
 type berbagiService struct {

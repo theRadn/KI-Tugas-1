@@ -76,3 +76,14 @@ type BerbagiBerkasInfoResponse struct {
 	Chunked    bool   `json:"chunked"`
 	ChunkCount int    `json:"chunk_count"`
 }
+
+// KunciPublik berisi kunci publik RSA (SPKI DER) dalam base64 standar.
+type SimpanKunciPublikRequest struct {
+	KunciPublik string `json:"kunci_publik" binding:"required,base64,max=1000"`
+}
+
+type KunciPublikResponse struct {
+	NamaPengguna string `json:"nama_pengguna"`
+	KunciPublik  string `json:"kunci_publik"`
+	Sidik        string `json:"sidik"`
+}
