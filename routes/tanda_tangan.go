@@ -13,4 +13,6 @@ func RegisterTandaTanganRoutes(r *gin.RouterGroup, db *gorm.DB) {
 
 	g := r.Group("/tanda-tangan", middleware.AuthMiddleware())
 	g.POST("/verifikasi", h.VerifikasiUnggahan)
+	g.GET("/sertifikat", h.SertifikatSaya)
+	g.POST("/sertifikat", h.BuatKunci)
 }

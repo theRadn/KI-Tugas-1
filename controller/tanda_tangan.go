@@ -23,6 +23,8 @@ type verifikasiUnggahanRequest struct {
 
 func tandaTanganError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, service.ErrBelumAdaKunciTtd):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case errors.Is(err, service.ErrPdfTerlaluBesar):
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": err.Error()})
 	default:
@@ -48,4 +50,32 @@ func (h *TandaTanganController) VerifikasiUnggahan(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, hasil)
+}
+
+// GET /api/tanda-tangan/sertifikat
+func (h *TandaTanganController) SertifikatSaya(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+	info, err := h.svc.SertifikatSaya(c.Request.Context(), userID)
+	if err != nil {
+		tandaTanganError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, info)
+}
+
+// POST /api/tanda-tangan/sertifikat
+func (h *TandaTanganController) BuatKunci(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+	info, err := h.svc.BuatKunci(c.Request.Context(), userID)
+	if err != nil {
+		tandaTanganError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, info)
 }

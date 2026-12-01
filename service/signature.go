@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -144,6 +146,65 @@ func sidikSertifikat(der []byte) string {
 		bagian = append(bagian, s[i:i+4])
 	}
 	return strings.Join(bagian, " ")
+}
+
+// ErrBelumAdaKunciTtd: pengguna belum punya pasangan kunci tanda tangan.
+var ErrBelumAdaKunciTtd = errors.New("pasangan kunci tanda tangan belum dibuat")
+
+// InfoSertifikat: ringkasan sertifikat tanda tangan pengguna. Sertifikat
+// (tanpa kunci privat) boleh diunduh agar bisa dipercaya di PDF reader lain.
+type InfoSertifikat struct {
+	NamaPengguna     string    `json:"nama_pengguna"`
+	Algoritma        string    `json:"algoritma"`
+	NomorSeri        string    `json:"nomor_seri"`
+	BerlakuDari      time.Time `json:"berlaku_dari"`
+	BerlakuSampai    time.Time `json:"berlaku_sampai"`
+	Sidik            string    `json:"sidik"`
+	SertifikatBase64 string    `json:"sertifikat_base64"`
+}
+
+func infoSertifikat(nama string, der []byte) (InfoSertifikat, error) {
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return InfoSertifikat{}, err
+	}
+	bit := 0
+	if pub, ok := cert.PublicKey.(*rsa.PublicKey); ok {
+		bit = pub.N.BitLen()
+	}
+	return InfoSertifikat{
+		NamaPengguna:     nama,
+		Algoritma:        fmt.Sprintf("RSA %d bit, SHA-256", bit),
+		NomorSeri:        strings.ToUpper(cert.SerialNumber.Text(16)),
+		BerlakuDari:      cert.NotBefore,
+		BerlakuSampai:    cert.NotAfter,
+		Sidik:            sidikSertifikat(der),
+		SertifikatBase64: base64.StdEncoding.EncodeToString(der),
+	}, nil
+}
+
+// SertifikatSaya mengembalikan sertifikat tanda tangan pengguna, atau
+// ErrBelumAdaKunciTtd bila pasangan kuncinya belum dibuat.
+func (s *SignatureService) SertifikatSaya(ctx context.Context, userID uuid.UUID) (InfoSertifikat, error) {
+	var user entity.User
+	if err := s.db.WithContext(ctx).First(&user, "id = ?", userID).Error; err != nil {
+		return InfoSertifikat{}, err
+	}
+	if len(user.SignCert) == 0 {
+		return InfoSertifikat{}, ErrBelumAdaKunciTtd
+	}
+	return infoSertifikat(user.NamaPengguna, user.SignCert)
+}
+
+// BuatKunci membuat pasangan kunci tanda tangan bila pengguna belum punya.
+// Aman dipanggil berulang: kunci yang sudah ada tidak diganti, agar tanda
+// tangan lama tetap bisa diverifikasi.
+func (s *SignatureService) BuatKunci(ctx context.Context, userID uuid.UUID) (InfoSertifikat, error) {
+	user, _, err := s.ambilAtauBuatKunci(ctx, userID)
+	if err != nil {
+		return InfoSertifikat{}, err
+	}
+	return infoSertifikat(user.NamaPengguna, user.SignCert)
 }
 
 // membuka kunci privat pengguna, atau membuat pasangan kunci RSA dan sertifikat self-signed baru klo pengguna belum punya.
