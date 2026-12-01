@@ -21,8 +21,8 @@ type JawabPermintaanBerbagiRequest struct {
 	DurasiHari int       `json:"durasi_hari" binding:"min=1,max=30"`
 	Pesan      string    `json:"pesan"`
 	Mode       string    `json:"mode"`
-	// KunciBersama: AES-256 acak (base64url) buatan pemilik, wajib pada
-	// mode manual. Peminta menerimanya lewat paket RSA-OAEP di luar aplikasi.
+	// KunciBersama: AES-256 acak (base64url) buatan pemilik, wajib saat
+	// menyetujui. Peminta menerimanya lewat paket RSA-OAEP di luar aplikasi.
 	KunciBersama string `json:"kunci_bersama"`
 }
 

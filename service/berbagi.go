@@ -32,7 +32,12 @@ var (
 	ErrBerbagiBerkasSalah       = errors.New("berkas tidak termasuk dalam berbagi")
 	ErrBerbagiKodeAktivasiSalah = errors.New("kode aktivasi tidak valid")
 	ErrKunciBersamaTidakValid   = errors.New("kunci bersama harus 32 byte dalam base64url")
+	ErrBerbagiModeSalah         = errors.New("berbagi harus memakai paket kunci (mode manual)")
 )
+
+// Satu-satunya mode: pemilik membuat kunci bersama dan mengirimkannya kepada
+// peminta di luar aplikasi, terenkripsi kunci publik peminta.
+const modeManual = "manual"
 
 const panjangKunciBersama = 32
 
@@ -206,13 +211,10 @@ func (s *berbagiService) Jawab(
 		return ErrBerbagiDurasiSalah
 	}
 
-	mode := req.Mode
-	if mode == "" {
-		mode = "automatic"
-	}
-
-	if mode != "automatic" && mode != "manual" {
-		return errors.New("mode aktivasi tidak valid")
+	// Mode otomatis dihapus: tanpa kunci bersama dari pemilik, tidak ada
+	// kunci simetris yang dibuat pemilik dan dikirim terenkripsi asimetrik.
+	if req.Mode != "" && req.Mode != modeManual {
+		return ErrBerbagiModeSalah
 	}
 
 	diminta := parseStringList(perm.CakupanDiminta)
@@ -241,26 +243,15 @@ func (s *berbagiService) Jawab(
 		time.Duration(req.DurasiHari) * 24 * time.Hour,
 	)
 
-	// Mode otomatis: DEK langsung dibungkus KEK peminta.
-	// Mode manual: DEK dibungkus kunci bersama yang dibuat pemilik di
-	// perambannya. Peminta baru bisa memakai data setelah mengaktifkan
-	// berbagi dengan kunci yang sama (lihat Aktifkan).
-	var pembungkus []byte
-	var hashKunci string
-	if mode == "manual" {
-		kunci, err := dekodeKunciBersama(req.KunciBersama)
-		if err != nil {
-			return err
-		}
-		pembungkus = kunci
-		hashKunci = hashKunciBersama(kunci)
-	} else {
-		pembungkus, err = unwrapUserKEK(s.db.WithContext(ctx), perm.PemintaID)
-		if err != nil {
-			return err
-		}
+	// DEK dibungkus kunci bersama yang dibuat pemilik di perambannya.
+	// Peminta baru bisa memakai data setelah mengaktifkan berbagi dengan
+	// kunci yang sama (lihat Aktifkan).
+	pembungkus, err := dekodeKunciBersama(req.KunciBersama)
+	if err != nil {
+		return err
 	}
 	defer clear(pembungkus)
+	hashKunci := hashKunciBersama(pembungkus)
 
 	var kunciBaru []entity.KunciBerbagi
 	tabBerhasil := make([]string, 0, len(disetujui))
@@ -336,32 +327,21 @@ func (s *berbagiService) Jawab(
 		)
 	}
 
-	statusBaru := entity.StatusBerbagiDisetujui
-	if mode == "manual" {
-		statusBaru = entity.StatusBerbagiMenungguAktivasi
-	}
-
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		repoTx := repository.NewBerbagiRepository(tx)
 
 		perubahan := map[string]any{
-			"status":            statusBaru,
-			"mode_aktivasi":     mode,
+			"status":            entity.StatusBerbagiMenungguAktivasi,
+			"mode_aktivasi":     modeManual,
 			"cakupan_disetujui": mustJSONList(tabBerhasil),
 			"berkas_disetujui":  mustJSONList(berkasBerhasil),
 			"pesan_pemilik":     req.Pesan,
 			"berlaku_sampai":    &expiry,
 		}
 
-		if mode == "manual" {
-			kodeSampai := expiry
-
-			perubahan["kode_aktivasi_hash"] = hashKunci
-			perubahan["kode_aktivasi_sampai"] = &kodeSampai
-		} else {
-			perubahan["kode_aktivasi_hash"] = ""
-			perubahan["kode_aktivasi_sampai"] = nil
-		}
+		kodeSampai := expiry
+		perubahan["kode_aktivasi_hash"] = hashKunci
+		perubahan["kode_aktivasi_sampai"] = &kodeSampai
 
 		rows, err := repoTx.UpdateStatus(
 			ctx,
@@ -460,7 +440,7 @@ func (s *berbagiService) Aktifkan(
 		repoTx := repository.NewBerbagiRepository(tx)
 
 		// Pindahkan DEK dari bungkus kunci bersama ke bungkus KEK peminta,
-		// agar jalur baca data sama dengan mode otomatis. Setelah ini kunci
+		// agar jalur baca data memakai kunci pengguna peminta. Setelah ini kunci
 		// bersama tidak dibutuhkan lagi dan hash-nya dihapus.
 		if err := bungkusUlangUntukPeminta(
 			tx, perm, kunci, pemintaKEK,
@@ -531,7 +511,7 @@ func bungkusUlangUntukPeminta(
 }
 
 // transferScopeKeys membungkus ulang DEK scope milik pemilik memakai kunci
-// pembungkus: KEK peminta (mode otomatis) atau kunci bersama (mode manual).
+// pembungkus (kunci bersama dari pemilik).
 // Return kosong bila scope tersebut belum pernah dibuat (belum ada data).
 func (s *berbagiService) transferScopeKeys(
 	ctx context.Context,
