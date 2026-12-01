@@ -472,14 +472,15 @@ func (s *berbagiService) Aktifkan(
 	})
 }
 
-// transferScopeKeys membungkus ulang DEK scope milik pemilik memakai KEK peminta.
+// transferScopeKeys membungkus ulang DEK scope milik pemilik memakai kunci
+// pembungkus: KEK peminta (mode otomatis) atau kunci bersama (mode manual).
 // Return kosong bila scope tersebut belum pernah dibuat (belum ada data).
 func (s *berbagiService) transferScopeKeys(
 	ctx context.Context,
 	pemilikID, permintaanID uuid.UUID,
 	scope string,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	var row entity.EncryptionKeySet
 	err := s.db.WithContext(ctx).
@@ -515,7 +516,7 @@ func (s *berbagiService) transferScopeKeys(
 			return nil, err
 		}
 		aad := shareAAD(permintaanID, "scope", scope, algo, expiry)
-		rewrapped, err := utils.WrapKey(pemintaKEK, ownerDEK, aad)
+		rewrapped, err := utils.WrapKey(pembungkus, ownerDEK, aad)
 		clear(ownerDEK)
 		if err != nil {
 			return nil, err
@@ -541,12 +542,12 @@ func (s *berbagiService) transferBerkasKeys(
 	pemilikID, permintaanID uuid.UUID,
 	berkas entity.Berkas,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	if berkas.KodeBerkas == KodeVideo || berkas.KodeBerkas == KodeDokumen {
-		return s.transferChunkKeys(ctx, pemilikID, permintaanID, berkas, expiry, pemintaKEK)
+		return s.transferChunkKeys(ctx, pemilikID, permintaanID, berkas, expiry, pembungkus)
 	}
-	return s.transferSingleBerkasKeys(ctx, pemilikID, permintaanID, berkas, expiry, pemintaKEK)
+	return s.transferSingleBerkasKeys(ctx, pemilikID, permintaanID, berkas, expiry, pembungkus)
 }
 
 func (s *berbagiService) transferSingleBerkasKeys(
@@ -554,7 +555,7 @@ func (s *berbagiService) transferSingleBerkasKeys(
 	pemilikID, permintaanID uuid.UUID,
 	berkas entity.Berkas,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	pemilikKEK, err := unwrapUserKEK(s.db.WithContext(ctx), pemilikID)
 	if err != nil {
@@ -577,7 +578,7 @@ func (s *berbagiService) transferSingleBerkasKeys(
 			return nil, err
 		}
 		aad := shareAAD(permintaanID, "berkas", refID, e.Algoritma, expiry)
-		rewrapped, err := utils.WrapKey(pemintaKEK, ownerDEK, aad)
+		rewrapped, err := utils.WrapKey(pembungkus, ownerDEK, aad)
 		clear(ownerDEK)
 		if err != nil {
 			return nil, err
@@ -602,7 +603,7 @@ func (s *berbagiService) transferChunkKeys(
 	pemilikID, permintaanID uuid.UUID,
 	berkas entity.Berkas,
 	expiry time.Time,
-	pemintaKEK []byte,
+	pembungkus []byte,
 ) ([]entity.KunciBerbagi, error) {
 	pemilikKEK, err := unwrapUserKEK(s.db.WithContext(ctx), pemilikID)
 	if err != nil {
@@ -662,7 +663,7 @@ func (s *berbagiService) transferChunkKeys(
 				return nil, err
 			}
 			aad := shareAAD(permintaanID, "chunk", refID, algo, expiry)
-			rewrapped, err := utils.WrapKey(pemintaKEK, ownerDEK, aad)
+			rewrapped, err := utils.WrapKey(pembungkus, ownerDEK, aad)
 			clear(ownerDEK)
 			if err != nil {
 				return nil, err
