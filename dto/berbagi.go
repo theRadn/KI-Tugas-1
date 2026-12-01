@@ -67,3 +67,12 @@ type UserBerbagiListResponse struct {
 type AktifkanBerbagiRequest struct {
 	Kode string `json:"kode" binding:"required,min=20,max=100"`
 }
+
+type BerbagiBerkasInfoResponse struct {
+	BerkasID   string `json:"berkas_id"`
+	NamaAsli   string `json:"nama_asli"`
+	TipeMIME   string `json:"tipe_mime"`
+	UkuranByte int64  `json:"ukuran_byte"`
+	Chunked    bool   `json:"chunked"`
+	ChunkCount int    `json:"chunk_count"`
+}

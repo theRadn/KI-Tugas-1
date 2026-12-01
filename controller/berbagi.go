@@ -359,3 +359,40 @@ func (h *BerbagiController) Batalkan(c *gin.Context) {
 		"message": "Permintaan berhasil dibatalkan",
 	})
 }
+
+// GET /api/berbagi/:id/berkas/:berkasID/info
+func (h *BerbagiController) InfoBerkas(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "id tidak valid",
+		})
+		return
+	}
+
+	berkasID, err := uuid.Parse(c.Param("berkasID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "berkas id tidak valid",
+		})
+		return
+	}
+
+	resp, err := h.svc.InfoBerkas(
+		c.Request.Context(),
+		userID,
+		id,
+		berkasID,
+	)
+	if err != nil {
+		mapBerbagiError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}

@@ -58,6 +58,7 @@ type BerbagiService interface {
 	LihatChunk(ctx context.Context, pemintaID, id, berkasID uuid.UUID, index int) (dto.BerbagiChunkResponse, error)
 	GetAllUsersWithStatusBerbagi(userID uuid.UUID) ([]dto.UserBerbagiListResponse, error)
 	Batalkan(ctx context.Context, pemintaID, id uuid.UUID) error
+	InfoBerkas(ctx context.Context, pemintaID, id, berkasID uuid.UUID) (dto.BerbagiBerkasInfoResponse, error)
 }
 
 type berbagiService struct {
@@ -1253,4 +1254,77 @@ func (s *berbagiService) Batalkan(
 	}
 
 	return nil
+}
+
+func (s *berbagiService) InfoBerkas(
+	ctx context.Context,
+	pemintaID, id, berkasID uuid.UUID,
+) (dto.BerbagiBerkasInfoResponse, error) {
+	perm, err := s.loadActiveShare(ctx, pemintaID, id)
+	if err != nil {
+		return dto.BerbagiBerkasInfoResponse{}, err
+	}
+
+	if !contains(
+		parseStringList(perm.BerkasDisetujui),
+		berkasID.String(),
+	) {
+		return dto.BerbagiBerkasInfoResponse{}, ErrBerbagiBerkasSalah
+	}
+
+	b, err := s.loadOwnerBerkas(ctx, perm.PemilikID, berkasID)
+	if err != nil {
+		return dto.BerbagiBerkasInfoResponse{}, err
+	}
+
+	info := dto.BerbagiBerkasInfoResponse{
+		BerkasID: berkasID.String(),
+		NamaAsli: b.NamaAsli,
+		TipeMIME: b.TipeMIME,
+		Chunked:  false,
+	}
+
+	if b.KodeBerkas == KodeDokumen ||
+		b.KodeBerkas == KodeVideo {
+
+		raw, err := os.ReadFile(
+			filepath.Join(b.FilePath, "manifest.json"),
+		)
+		if err != nil {
+			return info, err
+		}
+
+		manifest, err := unpackEncryptedPayload(
+			s.db.WithContext(ctx),
+			raw,
+			perm.PemilikID,
+			b.ID,
+			manifestPurpose(b.KodeBerkas),
+			"AES",
+		)
+		if err != nil {
+			return info, err
+		}
+
+		var count int
+
+		if b.KodeBerkas == KodeDokumen {
+			var m documentManifest
+			if err := json.Unmarshal(manifest, &m); err != nil {
+				return info, err
+			}
+			count = m.ChunkCount
+		} else {
+			var m videoManifest
+			if err := json.Unmarshal(manifest, &m); err != nil {
+				return info, err
+			}
+			count = m.ChunkCount
+		}
+
+		info.Chunked = true
+		info.ChunkCount = count
+	}
+
+	return info, nil
 }
