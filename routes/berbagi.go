@@ -18,6 +18,7 @@ func RegisterBerbagiRoutes(r *gin.RouterGroup, db *gorm.DB) {
 	g.POST("/kirim-kunci", berbagiHandler.KirimKunci)
 	g.GET("/:id", berbagiHandler.Detail)
 	g.POST("/:id/jawab", berbagiHandler.Jawab)
+	g.POST("/:id/aktifkan", berbagiHandler.Aktifkan)
 	g.POST("/:id/cabut", berbagiHandler.Cabut)
 	g.GET("/:id/biodata/:tab", berbagiHandler.LihatBiodata)
 	g.GET("/:id/berkas/:berkasID", berbagiHandler.LihatBerkas)

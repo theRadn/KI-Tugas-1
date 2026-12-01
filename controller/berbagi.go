@@ -125,21 +125,83 @@ func (h *BerbagiController) Jawab(c *gin.Context) {
 	if !ok {
 		return
 	}
+
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "id tidak valid"})
 		return
 	}
+
 	var req dto.JawabPermintaanBerbagiRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := h.svc.Jawab(c.Request.Context(), userID, id, req); err != nil {
+
+	kode, err := h.svc.Jawab(
+		c.Request.Context(),
+		userID,
+		id,
+		req,
+	)
+	if err != nil {
 		mapBerbagiError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+
+	response := gin.H{
+		"status": "ok",
+		"mode":   req.Mode,
+	}
+
+	if req.Setuju && req.Mode == "manual" {
+		response["activation_code"] = kode
+		response["status"] = "menunggu_aktivasi"
+	} else if req.Setuju {
+		response["status"] = "disetujui"
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
+// POST /api/berbagi/:id/aktifkan
+func (h *BerbagiController) Aktifkan(c *gin.Context) {
+	userID, ok := userIDDariContext(c)
+	if !ok {
+		return
+	}
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "id tidak valid",
+		})
+		return
+	}
+
+	var req dto.AktifkanBerbagiRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	err = h.svc.Aktifkan(
+		c.Request.Context(),
+		userID,
+		id,
+		req.Kode,
+	)
+	if err != nil {
+		mapBerbagiError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "disetujui",
+		"message": "Akses berbagi berhasil diaktifkan",
+	})
 }
 
 // POST /api/berbagi/:id/cabut

@@ -7,12 +7,13 @@ import (
 )
 
 const (
-	StatusBerbagiMenunggu    = "menunggu"
-	StatusBerbagiDisetujui   = "disetujui"
-	StatusBerbagiDitolak     = "ditolak"
-	StatusBerbagiDicabut     = "dicabut"
-	StatusBerbagiKedaluwarsa = "kedaluwarsa"
-	StatusBerbagiDibatalkan  = "dibatalkan"
+	StatusBerbagiMenunggu         = "menunggu"
+	StatusBerbagiMenungguAktivasi = "menunggu_aktivasi"
+	StatusBerbagiDisetujui        = "disetujui"
+	StatusBerbagiDitolak          = "ditolak"
+	StatusBerbagiDicabut          = "dicabut"
+	StatusBerbagiKedaluwarsa      = "kedaluwarsa"
+	StatusBerbagiDibatalkan       = "dibatalkan"
 )
 
 // PermintaanBerbagi merekam satu permintaan akses data lintas pengguna.
@@ -38,6 +39,10 @@ type PermintaanBerbagi struct {
 
 	DibuatPada time.Time `gorm:"autoCreateTime" json:"dibuat_pada"`
 	DiubahPada time.Time `gorm:"autoUpdateTime" json:"diubah_pada"`
+
+	ModeAktivasi       string     `gorm:"type:varchar(20);not null;default:automatic" json:"mode_aktivasi"`
+	KodeAktivasiHash   string     `gorm:"type:varchar(64)" json:"-"`
+	KodeAktivasiSampai *time.Time `gorm:"type:timestamp" json:"-"`
 
 	Kunci []KunciBerbagi `gorm:"foreignKey:PermintaanID;references:ID" json:"-"`
 }

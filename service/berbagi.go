@@ -2,7 +2,11 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,14 +23,15 @@ import (
 )
 
 var (
-	ErrBerbagiTidakDitemukan = errors.New("permintaan berbagi tidak ditemukan")
-	ErrBerbagiTidakDiizinkan = errors.New("tidak berhak mengakses berbagi ini")
-	ErrBerbagiTidakAktif     = errors.New("permintaan berbagi tidak aktif")
-	ErrBerbagiKedaluwarsa    = errors.New("berbagi sudah kedaluwarsa")
-	ErrBerbagiCakupanSalah   = errors.New("cakupan data tidak dikenal")
-	ErrBerbagiDiriSendiri    = errors.New("tidak bisa berbagi ke diri sendiri")
-	ErrBerbagiDurasiSalah    = errors.New("durasi harus antara 1 dan 30 hari")
-	ErrBerbagiBerkasSalah    = errors.New("berkas tidak termasuk dalam berbagi")
+	ErrBerbagiTidakDitemukan    = errors.New("permintaan berbagi tidak ditemukan")
+	ErrBerbagiTidakDiizinkan    = errors.New("tidak berhak mengakses berbagi ini")
+	ErrBerbagiTidakAktif        = errors.New("permintaan berbagi tidak aktif")
+	ErrBerbagiKedaluwarsa       = errors.New("berbagi sudah kedaluwarsa")
+	ErrBerbagiCakupanSalah      = errors.New("cakupan data tidak dikenal")
+	ErrBerbagiDiriSendiri       = errors.New("tidak bisa berbagi ke diri sendiri")
+	ErrBerbagiDurasiSalah       = errors.New("durasi harus antara 1 dan 30 hari")
+	ErrBerbagiBerkasSalah       = errors.New("berkas tidak termasuk dalam berbagi")
+	ErrBerbagiKodeAktivasiSalah = errors.New("kode aktivasi tidak valid")
 )
 
 // tab yang boleh diminta, dipetakan ke scope enkripsi internal.
@@ -44,7 +49,8 @@ type BerbagiService interface {
 	DaftarMasuk(ctx context.Context, pemilikID uuid.UUID) ([]dto.PermintaanBerbagiResponse, error)
 	DaftarKeluar(ctx context.Context, pemintaID uuid.UUID) ([]dto.PermintaanBerbagiResponse, error)
 	Detail(ctx context.Context, userID, id uuid.UUID) (dto.PermintaanBerbagiResponse, error)
-	Jawab(ctx context.Context, pemilikID, id uuid.UUID, req dto.JawabPermintaanBerbagiRequest) error
+	Jawab(ctx context.Context, pemilikID, id uuid.UUID, req dto.JawabPermintaanBerbagiRequest) (string, error)
+	Aktifkan(ctx context.Context, pemintaID, id uuid.UUID, kode string) error
 	Cabut(ctx context.Context, pemilikID, id uuid.UUID) error
 	KirimKunci(ctx context.Context, pengirimID uuid.UUID, req dto.KirimKunciRequest) error
 	LihatBiodata(ctx context.Context, pemintaID, id uuid.UUID, tab string) (any, error)
@@ -160,6 +166,254 @@ func (s *berbagiService) Jawab(
 	ctx context.Context,
 	pemilikID, id uuid.UUID,
 	req dto.JawabPermintaanBerbagiRequest,
+) (string, error) {
+	perm, err := s.repo.Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", ErrBerbagiTidakDitemukan
+		}
+		return "", err
+	}
+
+	if perm.PemilikID != pemilikID {
+		return "", ErrBerbagiTidakDiizinkan
+	}
+
+	if perm.Status != entity.StatusBerbagiMenunggu {
+		return "", ErrBerbagiTidakAktif
+	}
+
+	if !req.Setuju {
+		_, err := s.repo.UpdateStatus(
+			ctx,
+			id,
+			entity.StatusBerbagiMenunggu,
+			map[string]any{
+				"status":        entity.StatusBerbagiDitolak,
+				"pesan_pemilik": req.Pesan,
+			},
+		)
+		return "", err
+	}
+
+	if req.DurasiHari < 1 || req.DurasiHari > 30 {
+		return "", ErrBerbagiDurasiSalah
+	}
+
+	mode := req.Mode
+	if mode == "" {
+		mode = "automatic"
+	}
+
+	if mode != "automatic" && mode != "manual" {
+		return "", errors.New("mode aktivasi tidak valid")
+	}
+
+	diminta := parseStringList(perm.CakupanDiminta)
+	disetujui := req.Cakupan
+
+	if len(disetujui) == 0 {
+		disetujui = diminta
+	}
+
+	for _, tab := range disetujui {
+		if !contains(diminta, tab) {
+			return "", ErrBerbagiCakupanSalah
+		}
+	}
+
+	berkasDiminta := parseStringList(perm.BerkasDiminta)
+	berkasDisetujui := req.BerkasIDs
+
+	if len(berkasDisetujui) == 0 {
+		berkasDisetujui = berkasDiminta
+	}
+
+	for _, bid := range berkasDisetujui {
+		if !contains(berkasDiminta, bid) {
+			return "", ErrBerbagiTidakDiizinkan
+		}
+	}
+
+	expiry := time.Now().Add(
+		time.Duration(req.DurasiHari) * 24 * time.Hour,
+	)
+
+	pemintaKEK, err := unwrapUserKEK(
+		s.db.WithContext(ctx),
+		perm.PemintaID,
+	)
+	if err != nil {
+		return "", err
+	}
+	defer clear(pemintaKEK)
+
+	var kunciBaru []entity.KunciBerbagi
+	tabBerhasil := make([]string, 0, len(disetujui))
+
+	for _, tab := range disetujui {
+		adaSatu := false
+
+		for _, scope := range tabKeScope[tab] {
+			keys, err := s.transferScopeKeys(
+				ctx,
+				perm.PemilikID,
+				perm.ID,
+				scope,
+				expiry,
+				pemintaKEK,
+			)
+			if err != nil {
+				return "", err
+			}
+
+			if len(keys) > 0 {
+				kunciBaru = append(kunciBaru, keys...)
+				adaSatu = true
+			}
+		}
+
+		if adaSatu {
+			tabBerhasil = append(tabBerhasil, tab)
+		}
+	}
+
+	berkasBerhasil := make([]string, 0, len(berkasDisetujui))
+
+	for _, rawID := range berkasDisetujui {
+		bid, err := uuid.Parse(rawID)
+		if err != nil {
+			continue
+		}
+
+		b, err := s.loadOwnerBerkas(ctx, perm.PemilikID, bid)
+		if err != nil {
+			if errors.Is(err, ErrBerbagiTidakDitemukan) {
+				continue
+			}
+			return "", err
+		}
+
+		if b.Status != "terunggah" {
+			continue
+		}
+
+		keys, err := s.transferBerkasKeys(
+			ctx,
+			perm.PemilikID,
+			perm.ID,
+			b,
+			expiry,
+			pemintaKEK,
+		)
+		if err != nil {
+			return "", err
+		}
+
+		if len(keys) > 0 {
+			kunciBaru = append(kunciBaru, keys...)
+			berkasBerhasil = append(berkasBerhasil, bid.String())
+		}
+	}
+
+	if len(tabBerhasil) == 0 && len(berkasBerhasil) == 0 {
+		return "", errors.New(
+			"tidak ada data yang bisa dibagikan untuk cakupan tersebut",
+		)
+	}
+
+	var kodeAktivasi string
+	var hashAktivasi string
+	var errKode error
+
+	statusBaru := entity.StatusBerbagiDisetujui
+
+	if mode == "manual" {
+		kodeAktivasi, hashAktivasi, errKode = buatKodeAktivasi()
+		if errKode != nil {
+			return "", errKode
+		}
+
+		statusBaru = entity.StatusBerbagiMenungguAktivasi
+	}
+
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		repoTx := repository.NewBerbagiRepository(tx)
+
+		perubahan := map[string]any{
+			"status":            statusBaru,
+			"mode_aktivasi":     mode,
+			"cakupan_disetujui": mustJSONList(tabBerhasil),
+			"berkas_disetujui":  mustJSONList(berkasBerhasil),
+			"pesan_pemilik":     req.Pesan,
+			"berlaku_sampai":    &expiry,
+		}
+
+		if mode == "manual" {
+			kodeSampai := expiry
+
+			perubahan["kode_aktivasi_hash"] = hashAktivasi
+			perubahan["kode_aktivasi_sampai"] = &kodeSampai
+		} else {
+			perubahan["kode_aktivasi_hash"] = ""
+			perubahan["kode_aktivasi_sampai"] = nil
+		}
+
+		rows, err := repoTx.UpdateStatus(
+			ctx,
+			perm.ID,
+			entity.StatusBerbagiMenunggu,
+			perubahan,
+		)
+		if err != nil {
+			return err
+		}
+
+		if rows == 0 {
+			return ErrBerbagiTidakAktif
+		}
+
+		return repoTx.SimpanKunci(ctx, kunciBaru)
+	})
+	if err != nil {
+		return "", err
+	}
+
+	// Only return the plaintext code once, to the owner.
+	return kodeAktivasi, nil
+}
+
+func buatKodeAktivasi() (string, string, error) {
+	raw := make([]byte, 32)
+
+	if _, err := rand.Read(raw); err != nil {
+		return "", "", err
+	}
+
+	kode := base64.RawURLEncoding.EncodeToString(raw)
+	hash := sha256.Sum256([]byte(kode))
+
+	return kode, hex.EncodeToString(hash[:]), nil
+}
+
+func cocokKodeAktivasi(kode, hashTersimpan string) bool {
+	if kode == "" || hashTersimpan == "" {
+		return false
+	}
+
+	hash := sha256.Sum256([]byte(kode))
+	kandidat := hex.EncodeToString(hash[:])
+
+	return subtle.ConstantTimeCompare(
+		[]byte(kandidat),
+		[]byte(hashTersimpan),
+	) == 1
+}
+
+func (s *berbagiService) Aktifkan(
+	ctx context.Context,
+	pemintaID, id uuid.UUID,
+	kode string,
 ) error {
 	perm, err := s.repo.Get(ctx, id)
 	if err != nil {
@@ -168,126 +422,53 @@ func (s *berbagiService) Jawab(
 		}
 		return err
 	}
-	if perm.PemilikID != pemilikID {
+
+	// Only the requester can activate this request.
+	if perm.PemintaID != pemintaID {
 		return ErrBerbagiTidakDiizinkan
 	}
-	if perm.Status != entity.StatusBerbagiMenunggu {
+
+	if perm.Status != entity.StatusBerbagiMenungguAktivasi {
 		return ErrBerbagiTidakAktif
 	}
 
-	if !req.Setuju {
-		_, err := s.repo.UpdateStatus(ctx, id, entity.StatusBerbagiMenunggu, map[string]any{
-			"status":        entity.StatusBerbagiDitolak,
-			"pesan_pemilik": req.Pesan,
-		})
-		if err != nil {
-			return err
-		}
-		return nil
+	now := time.Now()
+
+	if perm.BerlakuSampai == nil || !now.Before(*perm.BerlakuSampai) {
+		return ErrBerbagiKedaluwarsa
 	}
 
-	if req.DurasiHari < 1 || req.DurasiHari > 30 {
-		return ErrBerbagiDurasiSalah
+	if perm.KodeAktivasiSampai == nil ||
+		!now.Before(*perm.KodeAktivasiSampai) {
+		return ErrBerbagiKedaluwarsa
 	}
 
-	diminta := parseStringList(perm.CakupanDiminta)
-	disetujui := req.Cakupan
-	if len(disetujui) == 0 {
-		disetujui = diminta
-	}
-	for _, tab := range disetujui {
-		if !contains(diminta, tab) {
-			return ErrBerbagiCakupanSalah
-		}
-	}
-
-	berkasDiminta := parseStringList(perm.BerkasDiminta)
-	berkasDisetujui := req.BerkasIDs
-	if len(berkasDisetujui) == 0 {
-		berkasDisetujui = berkasDiminta
-	}
-	for _, bid := range berkasDisetujui {
-		if !contains(berkasDiminta, bid) {
-			return ErrBerbagiTidakDiizinkan
-		}
-	}
-
-	expiry := time.Now().Add(time.Duration(req.DurasiHari) * 24 * time.Hour)
-
-	// Ambil KEK peminta & pemilik di memori.
-	pemintaKEK, err := unwrapUserKEK(s.db.WithContext(ctx), perm.PemintaID)
-	if err != nil {
-		return err
-	}
-	defer clear(pemintaKEK)
-
-	// Siapkan semua kunci baru dulu, baru simpan dalam satu transaksi.
-	var kunciBaru []entity.KunciBerbagi
-	tabBerhasil := make([]string, 0, len(disetujui))
-
-	for _, tab := range disetujui {
-		adaSatu := false
-		for _, scope := range tabKeScope[tab] {
-			keys, err := s.transferScopeKeys(ctx, perm.PemilikID, perm.ID, scope, expiry, pemintaKEK)
-			if err != nil {
-				return err
-			}
-			if len(keys) > 0 {
-				kunciBaru = append(kunciBaru, keys...)
-				adaSatu = true
-			}
-		}
-		if adaSatu {
-			tabBerhasil = append(tabBerhasil, tab)
-		}
-	}
-
-	berkasBerhasil := make([]string, 0, len(berkasDisetujui))
-	for _, rawID := range berkasDisetujui {
-		bid, err := uuid.Parse(rawID)
-		if err != nil {
-			continue
-		}
-		b, err := s.loadOwnerBerkas(ctx, perm.PemilikID, bid)
-		if err != nil {
-			if errors.Is(err, ErrBerbagiTidakDitemukan) {
-				continue
-			}
-			return err
-		}
-		if b.Status != "terunggah" {
-			continue
-		}
-		keys, err := s.transferBerkasKeys(ctx, perm.PemilikID, perm.ID, b, expiry, pemintaKEK)
-		if err != nil {
-			return err
-		}
-		if len(keys) > 0 {
-			kunciBaru = append(kunciBaru, keys...)
-			berkasBerhasil = append(berkasBerhasil, bid.String())
-		}
-	}
-
-	if len(tabBerhasil) == 0 && len(berkasBerhasil) == 0 {
-		return errors.New("tidak ada data yang bisa dibagikan untuk cakupan tersebut")
+	if !cocokKodeAktivasi(kode, perm.KodeAktivasiHash) {
+		return ErrBerbagiKodeAktivasiSalah
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		repoTx := repository.NewBerbagiRepository(tx)
-		rows, err := repoTx.UpdateStatus(ctx, perm.ID, entity.StatusBerbagiMenunggu, map[string]any{
-			"status":            entity.StatusBerbagiDisetujui,
-			"cakupan_disetujui": mustJSONList(tabBerhasil),
-			"berkas_disetujui":  mustJSONList(berkasBerhasil),
-			"pesan_pemilik":     req.Pesan,
-			"berlaku_sampai":    &expiry,
-		})
+
+		rows, err := repoTx.UpdateStatus(
+			ctx,
+			id,
+			entity.StatusBerbagiMenungguAktivasi,
+			map[string]any{
+				"status":               entity.StatusBerbagiDisetujui,
+				"kode_aktivasi_hash":   "",
+				"kode_aktivasi_sampai": nil,
+			},
+		)
 		if err != nil {
 			return err
 		}
+
 		if rows == 0 {
 			return ErrBerbagiTidakAktif
 		}
-		return repoTx.SimpanKunci(ctx, kunciBaru)
+
+		return nil
 	})
 }
 

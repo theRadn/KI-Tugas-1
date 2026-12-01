@@ -20,6 +20,7 @@ type JawabPermintaanBerbagiRequest struct {
 	BerkasIDs  []string `json:"berkas_ids"`
 	DurasiHari int      `json:"durasi_hari" binding:"min=1,max=30"`
 	Pesan      string   `json:"pesan"`
+	Mode       string   `json:"mode"`
 }
 
 // Paket = kunci simetris yang sudah dienkripsi dengan kunci publik penerima.
@@ -61,4 +62,8 @@ type UserBerbagiListResponse struct {
 	NamaPengguna  string    `json:"nama_pengguna"`
 	NoPendaftaran string    `json:"no_pendaftaran"`
 	StatusBerbagi *string   `json:"status_berbagi"`
+}
+
+type AktifkanBerbagiRequest struct {
+	Kode string `json:"kode" binding:"required,min=20,max=100"`
 }
